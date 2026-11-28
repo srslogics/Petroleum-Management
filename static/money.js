@@ -11,6 +11,14 @@ const marketKinds = {
   invoice: 'Invoice or service charge', supplier: 'Supplier refund or credit', loan: 'Loan or advance repayment',
   reimbursement: 'Reimbursement', opening: 'Opening balance', other: 'Other',
 };
+const receivableReasons = [
+  ['other', 'General amount owed'],
+  ['invoice', 'Unpaid invoice or service'],
+  ['supplier', 'Supplier refund or credit'],
+  ['loan', 'Loan or advance'],
+  ['reimbursement', 'Expense to recover'],
+  ['opening', 'Owed before setup'],
+];
 const moneyTabKey = view => view === 'banking' ? 'bankTab' : 'tab';
 
 function moneyActivities(data, banking) {
@@ -329,7 +337,7 @@ function openMarketForm(data, name = '', kind = 'other') {
       ${numberField('Amount (₹)', 'amount', {min: 0.01, required: true})}
       <details class="money-optional receivable-details">
         <summary>More details</summary>
-        <div><label for="market-kind">Reason</label><select id="market-kind" name="kind">${moneyOptions(Object.entries(marketKinds), kind)}</select></div>
+        <div><label for="market-kind">Reason (optional)</label><select id="market-kind" name="kind">${moneyOptions(receivableReasons, kind)}</select></div>
         <div class="money-form-grid">${businessDate('Date owed', 'recorded_on', data.today)}${businessDate('Due date (optional)', 'due_date', '', false)}</div>
         ${businessText('Reference (optional)', 'reference', false)}
         ${businessNote('Note (optional)')}

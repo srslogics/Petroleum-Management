@@ -99,7 +99,12 @@ test('One Owner ledger shows incoming and outgoing balances across desktop and m
   await party.press('Enter');
   assert.equal(await party.inputValue(),'Fleet B');
   await dialog.getByText('More details',{exact:true}).click();
-  await dialog.getByLabel('Reason',{exact:true}).selectOption('supplier');
+  const reason = dialog.getByLabel('Reason (optional)',{exact:true});
+  assert.equal(await reason.inputValue(),'other');
+  assert.equal(await reason.locator('option:checked').textContent(),'General amount owed');
+  assert.deepEqual(await reason.locator('option').evaluateAll(options=>options.map(option=>option.value)),
+    ['other','invoice','supplier','loan','reimbursement','opening']);
+  await reason.selectOption({label:'Supplier refund or credit'});
   await dialog.getByLabel('Amount (₹)').fill('5000');
   await dialog.getByLabel('Reference (optional)',{exact:true}).fill('RET-42');
   await dialog.getByRole('button',{name:'Save'}).click();
@@ -255,7 +260,7 @@ test('One Owner ledger shows incoming and outgoing balances across desktop and m
   await page.getByRole('button',{name:'+ Record money owed',exact:true}).click();
   await dialog.getByLabel('Who owes you?').fill('Walk-in account');
   await dialog.getByLabel('Amount (₹)').fill('10');
-  assert.equal(await dialog.getByLabel('Reason',{exact:true}).isVisible(),false);
+  assert.equal(await dialog.getByLabel('Reason (optional)',{exact:true}).isVisible(),false);
   assert.equal(await dialog.getByLabel('Reference (optional)',{exact:true}).isVisible(),false);
   let firstAttempt;
   await page.route('**/api/owner/receivables', route => {
@@ -306,7 +311,8 @@ test('One Owner ledger shows incoming and outgoing balances across desktop and m
   await dialog.getByRole('button',{name:'Record opening balance',exact:true}).click();
   assert.equal(await dialog.getByLabel('Who owes you?').inputValue(),'Fleet B');
   await dialog.getByRole('heading',{name:'Record opening balance',exact:true}).waitFor();
-  assert.equal(await dialog.getByLabel('Reason',{exact:true}).inputValue(),'opening');
+  assert.equal(await reason.inputValue(),'opening');
+  assert.equal(await reason.locator('option:checked').textContent(),'Owed before setup');
   await dialog.getByLabel('Amount (₹)').fill('10');
   await dialog.getByText('More details',{exact:true}).click();
   await dialog.getByLabel('Reference (optional)',{exact:true}).fill('CARRY-10');
