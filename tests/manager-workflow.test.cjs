@@ -62,6 +62,12 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
 
   await owner.getByRole('button', {name:'Refresh report'}).click();
   await owner.getByRole('button', {name:'Shift #1', exact:true}).waitFor();
+  const fuelSales = owner.getByRole('region', {name:'Metered fuel sales', exact:true});
+  await fuelSales.getByText('₹1,968.00', {exact:true}).waitFor();
+  await fuelSales.getByText('10 L × ₹104.50/L', {exact:true}).waitFor();
+  await fuelSales.getByText('₹1,045.00', {exact:true}).waitFor();
+  await fuelSales.getByText('10 L × ₹92.30/L', {exact:true}).waitFor();
+  await fuelSales.getByText('₹923.00', {exact:true}).waitFor();
   const daily = await (await ownerContext.request.get(origin + '/api/owner/daily-report?date=' + shift.business_date)).json();
   assert.equal(daily.sales, 196800);
   assert.equal(daily.litres, 20000);
@@ -113,6 +119,7 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
     releaseDate();
   }
   await owner.getByText('No shifts were submitted for this business date.').waitFor();
+  assert.equal(await fuelSales.count(), 0);
   assert.equal(await owner.getByRole('button', {name:'Export CSV'}).isEnabled(), true);
   await owner.getByRole('button', {name:'Share via WhatsApp'}).click();
   assert.match(await share.getByLabel('Message', {exact:true}).inputValue(), /1 January 2020[\s\S]*No shifts were submitted/);

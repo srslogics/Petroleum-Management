@@ -24,6 +24,27 @@ function openDailyReport() {
   return loadOwnerView(ownerDatePath("/daily-report"), showDailyReport);
 }
 
+function dailyFuelSales(data) {
+  return `<section class="ledger-section daily-sales" aria-labelledby="day-sales-heading">
+    <div class="daily-sales-total">
+      <h2 id="day-sales-heading">Metered fuel sales</h2>
+      <strong>${money(data.sales)}</strong>
+    </div>
+    <div class="daily-sales-fuels">${fuelNames.map(fuel => {
+      const { litres, sales, rates } = data.fuels[fuel];
+      const calculation = rates.length === 1
+        ? `${volume(litres)} × ${money(rates[0])}/L`
+        : `${volume(litres)} sold`;
+      return `<div class="daily-sales-fuel">
+        <h3>${fuelTag(fuel)}</h3>
+        <p>${calculation}</p>
+        ${rates.length > 1 ? `<p>Rates used: ${rates.map(rate => money(rate) + "/L").join(", ")}</p>` : ""}
+        <strong>${money(sales)}</strong>
+      </div>`;
+    }).join("")}</div>
+  </section>`;
+}
+
 function showDailyReport(data) {
   selectedDate = data.date;
   const { payments, till, shifts } = data;
@@ -43,6 +64,7 @@ function showDailyReport(data) {
   </div>
   ${shifts.length ? "" : '<p class="ledger-empty">No shifts were submitted for this business date.</p>'}
   <div class="ledger-sheet">
+  ${shifts.length ? dailyFuelSales(data) : ""}
   <div class="ledger-columns">
     <section class="ledger-section">
       <header class="section-head"><h2>Payments recorded</h2></header>
@@ -71,14 +93,6 @@ function showDailyReport(data) {
   ${ledgerSummary([
     ["Volume sold", volume(data.litres)], ["Submitted shifts", shifts.length], ["Awaiting review", pending],
   ])}
-  <section class="ledger-section">
-    <header class="section-head"><h2 id="day-sales-heading">Sales by fuel</h2></header>
-    ${reportTable("day-sales-heading", [["Fuel"], ["Volume sold", true], ["Selling rates per litre", true], ["Metered sales", true]],
-      fuelNames.map(fuel => {
-        const row = data.fuels[fuel];
-        return [fuelTag(fuel), volume(row.litres), row.rates.length ? row.rates.map(money).join(" / ") : "—", money(row.sales)];
-      }))}
-  </section>
   <section class="ledger-section">
     <header class="section-head"><div><h2 id="day-stock-heading">Fuel stock movements</h2><p>Stock balances are calculated from submitted shifts. Physical variance is measured against book stock at the reading’s shift.</p></div></header>
     ${reportTable("day-stock-heading", [["Fuel"], ["Opening stock", true], ["Delivered", true], ["Sold", true], ["Closing book stock", true], ["Physical reading", true], ["Physical − book", true]],
