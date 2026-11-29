@@ -1,0 +1,58 @@
+.account .station-notifications {
+  position: relative;
+  min-width: 44px;
+  padding: 0;
+  flex: none;
+}
+.station-notifications > span {
+  position: absolute;
+  inset: 1px 0 auto auto;
+  min-width: 1.15rem;
+  padding-inline: .2rem;
+  border: 1px solid var(--paper);
+  border-radius: 1rem;
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: var(--text-meta);
+  font-weight: var(--weight-bold);
+  text-align: center;
+}
+@media (max-width: 480px) {
+  .workspace-header .header-inner { gap: 8px; }
+  .workspace-header .account { gap: 4px; }
+  .workspace-header .account :is(#whatsapp-compose, .sign-out) { padding-inline: 4px; }
+  .workspace-header .account .sign-out { margin-left: 0; }
+}
+.station-item-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  gap: 1rem;
+}
+.station-item-list, #item-alert-list { margin: 0; padding: 0; list-style: none; }
+.station-item-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; }
+.station-item-heading h2 { margin-top: .45rem; overflow-wrap: anywhere; text-wrap: initial; }
+.station-item-dates { display: grid; gap: .55rem; margin: .75rem 0 0; }
+.station-item-dates > div { border-top: 1px solid var(--line); padding-top: .55rem; }
+.station-item-dates dt { color: var(--muted); font-size: var(--text-small); }
+.station-item-dates dd { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .55rem; margin: .2rem 0 0; }
+.item-date-status {
+  display: inline-block;
+  padding: .12rem .42rem;
+  border-radius: .35rem;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--text-meta);
+  font-weight: var(--weight-semibold);
+}
+.item-date-status[data-status="today"] { background: var(--warning-soft); color: var(--warning); }
+.item-date-status[data-status="overdue"] { background: var(--danger-soft); color: var(--danger); }
+.item-notifications { display: grid; gap: 1rem; }
+.item-notifications > p { margin: 0; }
+.item-notifications > :empty { display: none; }
+.item-notifications > button { justify-self: start; }
+#item-alert-list li { display: flex; align-items: flex-start; justify-content: space-between; gap: .65rem; padding: .75rem 0; }
+#item-alert-list li:first-child { padding-top: 0; }
+#item-alert-list li + li { border-top: 1px solid var(--line); }
+#item-alert-list small { display: flex; flex-wrap: wrap; gap: 0 .35rem; }
+#item-alert-list time { white-space: nowrap; }
+#item-alert-list .item-date-status { flex: none; }
