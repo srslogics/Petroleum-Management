@@ -31,6 +31,7 @@ from mfa import MFA, MFA_SCHEMA, mfa_cipher
 from manager_drafts import DRAFT_SCHEMA, draft_route, draft_query, unpack_draft
 from outgoings import OUTGOING_SCHEMA, Ledger, outgoing_route
 from database import TursoDatabase, execute_many, open_db, read_snapshot, transaction
+from station_items import ITEM_SCHEMA, station_items_route
 
 ROOT = Path(__file__).resolve().parent
 TZ = ZoneInfo("Asia/Kolkata")
@@ -178,7 +179,7 @@ CREATE TABLE IF NOT EXISTS reviews (
 );
 """
 
-SCHEMA += OUTGOING_SCHEMA + DRAFT_SCHEMA + AUTOMATION_SCHEMA + MFA_SCHEMA + CONTACTS_SCHEMA + FINANCIAL_SCHEMA
+SCHEMA += OUTGOING_SCHEMA + DRAFT_SCHEMA + AUTOMATION_SCHEMA + MFA_SCHEMA + CONTACTS_SCHEMA + FINANCIAL_SCHEMA + ITEM_SCHEMA
 
 STATIC_FILES = {
     "/theme.css": "text/css",
@@ -188,6 +189,7 @@ STATIC_FILES = {
     "/manager-workflow.js": "text/javascript", "/manager-workflow.css": "text/css",
     "/mfa.js": "text/javascript", "/auth.css": "text/css",
     "/automation.js": "text/javascript", "/automation.css": "text/css",
+    "/items.js": "text/javascript", "/items.css": "text/css",
     "/fonts/inter-latin.woff2": "font/woff2", "/fonts/inter-latin-ext.woff2": "font/woff2",
     "/tuljai-logo.jpg": "image/jpeg",
     "/manager-entries.js": "text/javascript",
@@ -1492,6 +1494,10 @@ class Request:
         return dict(now=now, fail=fail, number=number, note=note, business_state=business_state, daily_report=daily_owner_report, business_queries=business_queries, env=self.automation_env, database=self.database)
 
     def shift_route(self, db, user, role, method, route, data):
+        items = station_items_route(db, user, method, route, data, now=now, fail=fail,
+                                    required_note=required_note, business_date=business_date)
+        if items is not None:
+            return items
         if route == "/automation" or route.startswith("/automation/"):
             try:
                 return Automation(db, user, **self.automation_helpers()).route(method, route, data, parse_qs(self.environ.get("QUERY_STRING", "")))

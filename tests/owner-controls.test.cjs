@@ -77,6 +77,67 @@ test('owner controls work through desktop and mobile screens', async t => {
   await page.getByRole('heading',{name:'Station overview',exact:true}).waitFor();
   assert.equal(await setup.count(),0);
 
+  await page.getByRole('button', {name:'More',exact:true}).click();
+  await page.getByRole('button', {name:'Station items',exact:true}).click();
+  await page.getByRole('heading', {name:'No items added yet'}).waitFor();
+  const itemDates = await (await context.request.get(origin + '/api/owner/items')).json();
+  const nextMaintenance = new Date(Date.parse(itemDates.today) + 60 * 86400000).toISOString().slice(0,10);
+  await page.getByRole('button', {name:'+ Add item',exact:true}).click();
+  const addItem = page.getByRole('dialog', {name:'Add item',exact:true});
+  await addItem.getByLabel('Item name').fill('Fire extinguisher');
+  await addItem.getByRole('button', {name:'Save item',exact:true}).click();
+  await addItem.getByRole('alert').getByText('Enter an expiry date, a maintenance due date, or both.').waitFor();
+  await addItem.getByLabel('Expiry date').fill(itemDates.today);
+  await addItem.getByLabel('Maintenance due').fill(itemDates.remind_through);
+  await addItem.getByRole('button', {name:'Save item',exact:true}).click();
+  await page.getByRole('heading', {name:'Fire extinguisher',exact:true}).waitFor();
+  for (const width of [1440,390,320]) {
+    await page.setViewportSize({width,height:780});
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    if (process.env.OWNER_SCREENSHOT_DIR && width !== 390) {
+      await mkdir(process.env.OWNER_SCREENSHOT_DIR,{recursive:true});
+      await page.screenshot({path:path.join(process.env.OWNER_SCREENSHOT_DIR,`owner-items-${width}.png`)});
+    }
+  }
+  const ownerBell = page.locator('#station-notifications');
+  await ownerBell.getByText('2',{exact:true}).waitFor();
+  await ownerBell.click();
+  const ownerReminders = page.getByRole('dialog', {name:'Notifications',exact:true});
+  await ownerReminders.getByText('Expires today',{exact:true}).waitFor();
+  await ownerReminders.getByText('Due soon',{exact:true}).waitFor();
+  await ownerReminders.getByRole('button',{name:'Manage station items',exact:true}).click();
+  await page.getByRole('heading',{name:'Fire extinguisher',exact:true}).waitFor();
+
+  const managerPage = await context.newPage();
+  await managerPage.setViewportSize({width:320,height:780});
+  await managerPage.goto(origin + '/manager');
+  await managerPage.getByRole('heading', {name:'Shift entries',exact:true}).waitFor();
+  const managerBell = managerPage.locator('#station-notifications');
+  await managerBell.getByText('2',{exact:true}).waitFor();
+  await managerBell.click();
+  const managerReminders = managerPage.getByRole('dialog', {name:'Notifications',exact:true});
+  await managerReminders.getByText('Expires today',{exact:true}).waitFor();
+  await managerReminders.getByText('Due soon',{exact:true}).waitFor();
+  assert.equal(await managerReminders.getByRole('button',{name:'Manage station items'}).count(),0);
+  assert.ok(await managerPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  if (process.env.OWNER_SCREENSHOT_DIR) {
+    await mkdir(process.env.OWNER_SCREENSHOT_DIR,{recursive:true});
+    await managerPage.screenshot({path:path.join(process.env.OWNER_SCREENSHOT_DIR,'manager-item-reminders.png')});
+  }
+  await managerReminders.getByRole('button',{name:'Close dialog'}).click();
+  await page.getByRole('button', {name:'Edit Fire extinguisher',exact:true}).click();
+  const editItem = page.getByRole('dialog', {name:'Edit item',exact:true});
+  await editItem.getByLabel('Maintenance due').fill(nextMaintenance);
+  await editItem.getByRole('button', {name:'Save item',exact:true}).click();
+  await ownerBell.getByText('1',{exact:true}).waitFor();
+  await page.getByRole('button', {name:'Edit Fire extinguisher',exact:true}).click();
+  await editItem.getByRole('button', {name:'Archive item',exact:true}).click();
+  await page.getByRole('button',{name:'Confirm archive',exact:true}).click();
+  await page.getByRole('heading', {name:'No items added yet'}).waitFor();
+  await managerBell.click();
+  await managerReminders.getByText('No item reminders right now.').waitFor();
+  await managerPage.close();
+
   await openCollections();
   await page.getByRole('button',{name:'+ Record fuel credit',exact:true}).click();
   const credit = page.getByRole('dialog',{name:'Record customer credit'});
@@ -315,7 +376,7 @@ test('owner controls work through desktop and mobile screens', async t => {
   await page.keyboard.press('Escape');
   assert.equal(await more.getAttribute('aria-expanded'), 'false');
   assert.equal(await more.evaluate(element => element === document.activeElement), true);
-  for (const nav of ['Overview','Ledger','Operations','Exceptions','Automation','Settings','Contacts','Team','Account security']) {
+  for (const nav of ['Overview','Ledger','Operations','Station items','Exceptions','Automation','Settings','Contacts','Team','Account security']) {
     if (!['Overview','Ledger'].includes(nav)) await more.click();
     await page.getByRole('button',{name:nav,exact:true}).click();
     await page.locator('.app-nav button[aria-current=page]', {hasText:nav}).waitFor({state:'attached'});

@@ -306,6 +306,38 @@ class OwnerControlsTest(unittest.TestCase):
         self.assertEqual(self.call('/api/owner/managers')[0]['name'],'Updated Manager')
         self.call('/api/owner/managers/2', {'action':'disable'}, status=404)  # owner cannot be disabled here
 
+    def test_station_item_reminders_follow_dates_and_item_updates(self):
+        items = '/api/owner/items'
+        notifications = '/api/owner/notifications'
+        self.call(items, {'name': 'No dates'}, status=400)
+        self.call(items, {'name': 'Bad date', 'expires_on': '2026-11-31'}, status=400)
+        extinguisher = self.call(items, {'name': 'Extinguisher', 'expires_on': '2026-11-21',
+                                        'maintenance_due_on': '2026-11-22'})['item']
+        pump = self.call(items, {'name': 'Pump', 'maintenance_due_on': '2026-11-29'})['item']
+        permit = self.call(items, {'name': 'Permit', 'expires_on': '2026-11-30'})['item']
+        expected = [(extinguisher['id'], 'expires_on', 'overdue'),
+                    (extinguisher['id'], 'maintenance_due_on', 'today'),
+                    (pump['id'], 'maintenance_due_on', 'upcoming')]
+        alerts = self.call(notifications)['alerts']
+        self.assertEqual([(a['item_id'], a['kind'], a['status']) for a in alerts], expected)
+        self.assertEqual(self.call('/api/manager/notifications')['alerts'], alerts)
+        self.call('/api/manager/items', status=403)
+        self.call('/api/manager/items', {'name': 'Manager item', 'expires_on': '2026-11-22'}, status=403)
+
+        self.now.return_value = "2026-11-23T00:00:00+05:30"
+        alerts = self.call(notifications)['alerts']
+        self.assertEqual((alerts[1]['status'], alerts[-1]['item_id']), ('overdue', permit['id']))
+        item_path = f"{items}/{extinguisher['id']}"
+        new_due_date = extinguisher | {'expires_on': '', 'maintenance_due_on': '2026-12-10'}
+        saved = self.call(item_path, new_due_date)['item']
+        self.assertEqual((saved['expires_on'], saved['maintenance_due_on']), ('', '2026-12-10'))
+        self.call(item_path, new_due_date, status=409)
+        self.assertNotIn(extinguisher['id'], [a['item_id'] for a in self.call(notifications)['alerts']])
+        self.call(item_path + '/archive', {'version': saved['version']})
+        self.assertEqual([i['id'] for i in self.call(items)['items']], [permit['id'], pump['id']])
+        self.call(f"{items}/{pump['id']}/archive", {'version': pump['version']})
+        self.assertEqual([a['item_id'] for a in self.call('/api/manager/notifications')['alerts']], [permit['id']])
+
     def test_owner_routes_enforce_role_and_station_isolation(self):
         shift, body = self.submit()
         self.call('/api/manager/business', status=404)
@@ -314,6 +346,7 @@ class OwnerControlsTest(unittest.TestCase):
         self.call('/api/manager/contacts', status=404)
         self.call('/api/owner/contacts', {'name': 'Station One Contact', 'phone': '9000000001'})
         contact, = self.call('/api/owner/contacts')['contacts']
+        item = self.call('/api/owner/items', {'name': 'Station One Extinguisher', 'expires_on': '2026-11-22'})['item']
         self.call('/api/manager/business/banking', status=404)
         self.call('/api/manager/business/ledger', status=404)
         self.call('/api/owner/receivables', {'kind': 'other', 'party': 'Station One Account',
@@ -330,6 +363,11 @@ class OwnerControlsTest(unittest.TestCase):
         self.assertEqual(self.state()['customers'], [])
         self.assertEqual(self.state()['market_receivables'], [])
         self.assertEqual(self.call('/api/owner/contacts')['contacts'], [])
+        self.assertEqual(self.call('/api/owner/items')['items'], [])
+        self.assertEqual(self.call('/api/owner/notifications')['alerts'], [])
+        self.assertEqual(self.call('/api/manager/notifications')['alerts'][0]['name'], item['name'])
+        self.call(f"/api/owner/items/{item['id']}", item | {'name': 'Other station'}, status=404)
+        self.call(f"/api/owner/items/{item['id']}/archive", {'version': item['version']}, status=404)
         ledger = self.call('/api/owner/business/ledger')
         self.assertEqual((ledger['customers'], ledger['market_receivables'], ledger['bills']), ([], [], []))
         self.call('/api/owner/contacts', {'id': contact['id'], 'phone': ''}, status=404)

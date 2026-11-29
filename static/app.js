@@ -105,6 +105,7 @@ function mountAuth(content) {
 
 function showLogin(message = "") {
   contactRequest = undefined;
+  resetItemAlerts();
   const demoMode = document.querySelector('meta[name="demo-mode"]');
   mountAuth(`<main class="auth-form-panel">
     <header class="auth-heading">
@@ -184,7 +185,7 @@ function showLogin(message = "") {
 
 const ownerNavigation = [
   ["Station", [["home", "Overview"], ["daily-report", "Daily report"], ["ledger", "Ledger"]]],
-  ["Station operations", [["operations", "Operations"], ["exceptions", "Exceptions"], ["automation", "Automation"]]],
+  ["Station operations", [["operations", "Operations"], ["items", "Station items"], ["exceptions", "Exceptions"], ["automation", "Automation"]]],
   ["Administration", [["settings", "Settings"], ["contacts", "Contacts"], ["team", "Team"], ["security", "Account security"]]],
 ];
 
@@ -218,10 +219,12 @@ function shell(content, view = "home") {
           <div class="header-station"><strong>${safe(session.station)}</strong><small>${safe(session.station_code)}</small></div>
           <div class="account"><span class="account-avatar" aria-hidden="true">${safe(session.name.slice(0, 1))}</span><span class="account-name">${safe(session.name)}</span>
             ${role === "owner" ? '<button id="whatsapp-compose" class="text-button" type="button">WhatsApp</button>' : ""}
+            <button id="station-notifications" class="text-button station-notifications" type="button" aria-label="Notifications"
+              title="Notifications" aria-haspopup="dialog">${navigationIcon("notifications")}<span id="item-alert-count" aria-hidden="true" hidden></span></button>
             <button id="logout" class="sign-out" type="button">Sign out</button>
           </div>
         </div></header>
-        <main id="main-content" data-view="${view}" tabindex="-1" class="page"><p id="notice" role="alert" class="notice" hidden></p>${content}${role === "owner" ? '<dialog id="money-dialog" aria-labelledby="money-dialog-title"></dialog>' : ""}</main>
+        <main id="main-content" data-view="${view}" tabindex="-1" class="page"><p id="notice" role="alert" class="notice" hidden></p>${content}<dialog id="money-dialog" aria-labelledby="money-dialog-title"></dialog></main>
       </div>
     </div>`;
   if (installBar) document.querySelector('#sidebar-install').append(installBar);
@@ -246,6 +249,7 @@ function shell(content, view = "home") {
   });
   listen("home", showHome);
   listen("security", openAccountSecurity);
+  bindItemNotifications();
   if (role === "manager") listen("requests", openManagerRequests);
   if (role === "owner") {
     const more = document.getElementById("owner-more");
@@ -262,6 +266,7 @@ function shell(content, view = "home") {
     listen("daily-report", openDailyReport);
     listen("team", openTeam);
     listen("contacts", openContacts);
+    listen("items", openStationItems);
     listen("automation", () => openAutomation());
     listen("ledger", () => openLedgerSection("parties"));
     for (const view of ["operations", "exceptions"]) listen(view, () => openBusiness(view));
@@ -888,6 +893,8 @@ initialize();
 
 function navigationIcon(id) {
   const paths = {
+    items: '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M8 3v4m8-4v4m-7 7h6m-6 3h4"/>',
+    notifications: '<path d="M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/>',
     more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
     home: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
     'daily-report': '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6M9 12h6"/>',
