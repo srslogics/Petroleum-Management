@@ -389,11 +389,11 @@ function showManager(state) {
     <form id="open-shift" class="work-grid">
       <section class="card">
         <header class="section-head"><div><h2>Opening readings</h2>
-          <p>${state.last ? "Readings carry forward from the last submitted shift for each nozzle." : "Enter the current meter reading for each nozzle."}</p>
+          <p>Check the readings shown and fill in any blank readings from the nozzle meters.</p>
         </div><span class="count">${setup.nozzles.length} nozzles</span></header>
         <div class="nozzle-list">${setup.nozzles.map(nozzle => `<div class="nozzle-row">
           <div><strong>${safe(nozzle.code)}</strong> ${fuelTag(nozzle.fuel)}
-          <small>${nozzle.opening === null ? "Manual opening" : "Carried forward"}</small></div>
+          <small>${nozzle.opening_source === "owner" ? "Set by owner" : nozzle.opening === null ? "Manual opening" : "Carried forward"}</small></div>
           ${numberField("Opening reading (L)", "opening_" + nozzle.id, {
             step: "0.001", required: true, readonly: nozzle.opening !== null,
             value: nozzle.opening === null ? undefined : decimal(nozzle.opening, 1000),
@@ -822,7 +822,7 @@ function showTeam(managers, added = false) {
 }
 
 function openSettings() {
-  return loadOwnerView("/settings", data => showSettings(data.setup, data.can_edit_opening_stock));
+  return loadOwnerView("/settings", showSettings);
 }
 
 function openingStockFields(setup, readonly = false) {
@@ -844,8 +844,9 @@ function openOpeningStock(setup) {
   });
 }
 
-function showSettings(setup, canEditStock, confirmation = "") {
-  shell(`${heading("", "Station settings", "Manage selling rates, nozzles and opening stock.")}
+function showSettings({setup, can_edit_opening_stock: canEditStock, shift_open: shiftOpen}, confirmation = "") {
+  const canEditMeters = setup.nozzles.some(nozzle => !nozzle.opening_locked);
+  shell(`${heading("", "Station settings", "Manage selling rates, tank stock and nozzle meters.")}
     ${confirmation ? `<div class="success" role="status">${safe(confirmation)}</div>` : ""}
     <div class="control-columns">
     <section class="card card-flow"><header class="section-head"><div><h2>Selling rates</h2><p>Rate changes apply when the manager opens a shift.</p></div></header>
@@ -863,21 +864,39 @@ function showSettings(setup, canEditStock, confirmation = "") {
       </div>${canEditStock ? errorbox + '<button class="primary">Save opening stock</button>' : ""}</form>
     </section>
     <section class="card card-flow full-width-card"><header class="section-head"><div><h2>Nozzles</h2><p>Manage the nozzles used for shift readings.</p></div></header>
-      <ul class="nozzle-config">${setup.nozzles.map(nozzle => `<li><strong>${safe(nozzle.code)}</strong> ${fuelTag(nozzle.fuel)}</li>`).join("")}</ul>
+      ${setup.nozzles.length ? `<form id="nozzle-openings" class="business-form">
+        <h3>Nozzle meter readings</h3>
+        <p class="quiet">${shiftOpen ? "For closing readings on the open shift, use Operations." : "Enter the full meter reading for each new nozzle. After its first shift, the last submitted closing reading carries forward."}</p>
+        <div class="nozzle-list">${setup.nozzles.map(nozzle => `<div class="nozzle-row">
+          <div><strong>${safe(nozzle.code)}</strong> ${fuelTag(nozzle.fuel)}</div>
+          ${nozzle.opening_locked && nozzle.opening === null ? '<span class="quiet">Available after this shift</span>'
+            : numberField(nozzle.code + " " + nozzle.opening_label + " (L)", String(nozzle.id), {
+                step: "0.001", value: nozzle.opening === null ? undefined : decimal(nozzle.opening, 1000),
+                readonly: nozzle.opening_locked, placeholder: "Enter meter reading",
+              })}
+        </div>`).join("")}</div>
+        ${canEditMeters ? errorbox + '<button class="primary">Save meter readings</button>' : ""}
+      </form>` : ""}
       <form id="nozzle" class="business-form record-actions"><div class="field-grid">
         <label>Nozzle code<input name="code" maxlength="20" required placeholder="P-02"></label>
         <label>Fuel<select name="fuel">${fuelNames.map(fuel => `<option>${fuel}</option>`).join("")}</select></label>
       </div>${errorbox}<button class="primary">Add nozzle</button></form>
     </section></div>`, "settings");
-  const save = (id, field, feedback) => bindForm(id, async form => {
-    await api("/settings", { [field]: fields(form) });
+  const save = (id, field, feedback, read = fields) => bindForm(id, async form => {
+    await api("/settings", { [field]: read(form) });
     const dashboard = await api("/settings");
-    showSettings(dashboard.setup, dashboard.can_edit_opening_stock, feedback);
+    showSettings(dashboard, feedback);
   });
   save("rates", "rates", "Selling rates saved.");
   save("nozzle", "nozzle", "Nozzle added.");
   if (canEditStock) save("stock", "opening_stock", "Opening stock saved.");
   else document.querySelector("#stock").addEventListener("submit", event => event.preventDefault());
+  if (canEditMeters) {
+    const form = document.getElementById("nozzle-openings");
+    save("nozzle-openings", "nozzle_openings", "Meter readings saved.", () =>
+      Object.fromEntries([...form.querySelectorAll("input:not([readonly])")]
+        .filter(input => input.value !== input.defaultValue).map(input => [input.name, input.value])));
+  }
 }
 
 async function initialize() {

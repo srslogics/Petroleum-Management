@@ -432,8 +432,6 @@ input, select, textarea { scroll-margin-block: 1rem; }
 .setup-key label { flex: 1 1 17rem; min-width: 0; }
 .setup-key input { font-variant-numeric: tabular-nums; }
 .shift-start.card-flow > .key-values { margin: 0; }
-.nozzle-config { display: flex; flex-wrap: wrap; gap: .55rem .85rem; margin: 0; padding: 0; list-style: none; }
-.nozzle-config li { display: flex; flex-wrap: wrap; gap: .45rem; padding: .35rem .65rem; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); overflow-wrap: anywhere; }
 .app-nav { overflow-x: auto; }
 .table-scroll { position: relative; }
 @media (max-width: 1024px) {

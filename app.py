@@ -28,7 +28,7 @@ from security import Throttle, client_address
 from contacts import CONTACTS_SCHEMA, contact_query, contacts_route
 from financial import FINANCIAL_SCHEMA, financial_queries, journal_route, ledger_report, validate_fuel_payment
 from mfa import MFA, MFA_SCHEMA, mfa_cipher
-from manager_drafts import DRAFT_SCHEMA, draft_route, draft_query, unpack_draft
+from manager_drafts import DRAFT_SCHEMA, draft_route, draft_query, save_draft, unpack_draft
 from outgoings import OUTGOING_SCHEMA, Ledger, outgoing_route
 from database import TursoDatabase, execute_many, open_db, read_snapshot, transaction
 from station_items import ITEM_SCHEMA, station_items_route
@@ -86,6 +86,10 @@ CREATE TABLE IF NOT EXISTS nozzles (
     id INTEGER PRIMARY KEY, station_id INTEGER NOT NULL REFERENCES stations(id),
     code TEXT NOT NULL COLLATE NOCASE, fuel TEXT NOT NULL, UNIQUE(station_id, code),
     FOREIGN KEY(station_id, fuel) REFERENCES fuels(station_id, fuel)
+);
+CREATE TABLE IF NOT EXISTS nozzle_opening_readings (
+    nozzle_id INTEGER PRIMARY KEY REFERENCES nozzles(id),
+    reading INTEGER NOT NULL CHECK(reading >= 0)
 );
 CREATE TABLE IF NOT EXISTS shifts (
     id INTEGER PRIMARY KEY, station_id INTEGER NOT NULL REFERENCES stations(id),
@@ -386,6 +390,13 @@ def config(db, sid):
 OPEN_SHIFT_QUERY = "SELECT * FROM shifts WHERE station_id = ? AND submitted_at IS NULL"
 LATEST_SHIFT_QUERY = """SELECT id, business_date, submitted_at, report_json FROM shifts
                         WHERE station_id = ? AND submitted_at IS NOT NULL ORDER BY id DESC LIMIT 1"""
+NOZZLE_OPENINGS_QUERY = """SELECT n.id, r.reading FROM nozzles n
+                          JOIN nozzle_opening_readings r ON r.nozzle_id = n.id
+                          WHERE n.station_id = ?"""
+
+
+def previous_closings(latest):
+    return {nozzle["id"]: nozzle["closing"] for nozzle in json.loads(latest["report_json"])["nozzles"]} if latest else {}
 
 
 def get_open(db, sid):
@@ -401,27 +412,29 @@ def open_shift_public(row):
 
 
 def manager_state(db, sid, *, in_write=False):
-    queries = [(OPEN_SHIFT_QUERY, (sid,)), *config_queries(sid), (LATEST_SHIFT_QUERY, (sid,)), draft_query(sid)]
+    setup_queries = [*config_queries(sid), (LATEST_SHIFT_QUERY, (sid,)), (NOZZLE_OPENINGS_QUERY, (sid,))]
     if in_write:
         active = get_open(db, sid)
         if active:
             return {"active": open_shift_public(active)}
-        fuels, nozzles, latest = [list(rows) for rows in execute_many(db, queries[1:4])]
+        fuels, nozzles, latest, owner_openings = [list(rows) for rows in execute_many(db, setup_queries)]
     else:
-        active, fuels, nozzles, latest, draft = read_snapshot(db, queries)
+        active, fuels, nozzles, latest, owner_openings, draft = read_snapshot(
+            db, [(OPEN_SHIFT_QUERY, (sid,)), *setup_queries, draft_query(sid)])
         if active:
             return {"active": open_shift_public(active[0]) | {"draft": unpack_draft(draft[0] if draft else None)}}
     current = unpack_config(fuels, nozzles)
     last = None
-    readings = {}
+    readings = previous_closings(latest[0] if latest else None)
+    preset = {row["id"]: row["reading"] for row in owner_openings}
     if latest:
         row = latest[0]
         last = {key: row[key] for key in ("id", "business_date", "submitted_at")}
-        # New nozzles can only be added. Any nozzle absent from the most
-        # recent submitted shift has no older opening to carry forward.
-        readings = {nozzle["id"]: nozzle["closing"] for nozzle in json.loads(row["report_json"])["nozzles"]}
     for nozzle in current["nozzles"]:
-        nozzle["opening"] = readings.get(nozzle["id"])
+        ident = nozzle["id"]
+        nozzle["opening"] = readings.get(ident, preset.get(ident))
+        if ident not in readings and ident in preset:
+            nozzle["opening_source"] = "owner"
     return {"active": None, "setup": current, "last": last}
 
 
@@ -438,8 +451,8 @@ def start_shift(db, user, body):
         if any(setup["fuels"][fuel]["rate"] <= 0 for fuel in FUELS):
             fail("Ask the owner to set both fuel rates before opening a shift.", 409)
         for nozzle in setup["nozzles"]:
-            nozzle["carried"] = nozzle["opening"] is not None
-            if not nozzle["carried"]:
+            nozzle["carried"] = nozzle["opening"] is not None and nozzle.pop("opening_source", None) != "owner"
+            if nozzle["opening"] is None:
                 nozzle["opening"] = number(manual.get(str(nozzle["id"])), 3, f'{nozzle["code"]} opening reading')
         opened = now()
         db.execute("""INSERT INTO shifts(station_id, business_date, opened_at, opened_by, opening_json)
@@ -837,7 +850,62 @@ def save_config(db, sid, body):
                 db.execute("UPDATE fuels SET opening_stock = ? WHERE station_id = ? AND fuel = ?",
                            (quantity, sid, fuel))
             db.execute("INSERT INTO opening_stock_confirmations VALUES (?) ON CONFLICT DO NOTHING", (sid,))
+        if "nozzle_openings" in body:
+            save_nozzle_openings(db, sid, body["nozzle_openings"])
         return config(db, sid)
+
+
+def save_nozzle_openings(db, sid, readings):
+    nozzles, active, latest = execute_many(db, [
+        config_queries(sid)[1], (OPEN_SHIFT_QUERY, (sid,)), (LATEST_SHIFT_QUERY, (sid,)),
+    ])
+    nozzles = {str(row["id"]): row["code"] for row in nozzles}
+    readings = mapping(readings, "nozzle opening readings", nozzles)
+    if active.fetchone():
+        fail("A shift is open. Save first readings after it is submitted.", 409)
+    closings = previous_closings(latest.fetchone())
+    for key, value in readings.items():
+        ident = int(key)
+        if ident in closings:
+            fail(f"{nozzles[key]} uses the last submitted closing reading.", 409)
+        reading = number(value, 3, f"{nozzles[key]} opening reading", optional=True)
+        if reading is None:
+            db.execute("DELETE FROM nozzle_opening_readings WHERE nozzle_id = ?", (ident,))
+        else:
+            db.execute("""INSERT INTO nozzle_opening_readings VALUES (?, ?)
+                       ON CONFLICT(nozzle_id) DO UPDATE SET reading = excluded.reading""", (ident, reading))
+
+
+def shift_meter_readings(db, user, method, shift_id, body):
+    sid = user["station_id"]
+    with transaction(db, immediate=method == "POST"):
+        shift = db.execute("SELECT * FROM shifts WHERE station_id = ? AND id = ?", (sid, shift_id)).fetchone()
+        if not shift:
+            fail("Shift not found.", 404)
+        if shift["submitted_at"]:
+            fail("This shift has already been submitted. Open its report to correct readings.", 409)
+        draft = unpack_draft(db.execute(*draft_query(sid, shift_id)).fetchone())
+        nozzles = json.loads(shift["opening_json"])["nozzles"]
+        data = draft["data"] or {"values": {}, "entries": {}}
+        if method == "GET":
+            return {"version": draft["version"], "nozzles": [
+                {**nozzle, "closing": data["values"].get(f'closing_{nozzle["id"]}', "")} for nozzle in nozzles]}
+        if type(body.get("version")) is not int or body["version"] != draft["version"]:
+            fail("The shift draft changed. Close this form and reopen it to load the latest readings.", 409)
+        by_id = {str(nozzle["id"]): nozzle for nozzle in nozzles}
+        readings = mapping(body.get("closings"), "closing readings", by_id)
+        for key, value in readings.items():
+            nozzle = by_id[key]
+            field = f"closing_{key}"
+            reading = number(value, 3, f'{nozzle["code"]} closing reading', optional=True)
+            if reading is None:
+                data["values"].pop(field, None)
+            elif reading < nozzle["opening"]:
+                fail(f'{nozzle["code"]} closing reading must be at least its opening reading.')
+            else:
+                data["values"][field] = str(Decimal(reading).scaleb(-3))
+        return (save_draft(db, user, shift_id, draft["version"], data, now) if readings
+                else {"version": draft["version"]})
 
 
 def list_managers(db, station_id):
@@ -1479,11 +1547,21 @@ class Request:
                 result = list_managers(db, sid) if method == "GET" else create_manager(db, user, data)
             elif role == "owner" and route == "/settings":
                 if method == "GET":
-                    fuels, nozzles, submitted = read_snapshot(db, [
+                    fuels, nozzles, latest, owner_openings, active = read_snapshot(db, [
                         *config_queries(sid),
-                        ("SELECT 1 FROM shifts WHERE station_id = ? AND submitted_at IS NOT NULL LIMIT 1", (sid,)),
+                        (LATEST_SHIFT_QUERY, (sid,)), (NOZZLE_OPENINGS_QUERY, (sid,)), (OPEN_SHIFT_QUERY, (sid,)),
                     ])
-                    result = {"setup": unpack_config(fuels, nozzles), "can_edit_opening_stock": not submitted}
+                    setup = unpack_config(fuels, nozzles)
+                    closings = previous_closings(latest[0] if latest else None)
+                    presets = {row["id"]: row["reading"] for row in owner_openings}
+                    running = {n["id"]: n["opening"] for n in open_shift_public(active[0])["nozzles"]} if active else {}
+                    for nozzle in setup["nozzles"]:
+                        ident = nozzle["id"]
+                        nozzle.update(opening=running.get(ident, closings.get(ident, presets.get(ident))),
+                                      opening_locked=bool(active or ident in closings),
+                                      opening_label=("current opening" if ident in running else
+                                                     "last closing" if ident in closings else "first opening"))
+                    result = {"setup": setup, "can_edit_opening_stock": not latest, "shift_open": bool(active)}
                 else:
                     result = save_config(db, sid, data)
             else:
@@ -1508,6 +1586,9 @@ class Request:
             if draft is not None:
                 return draft
         if role == "owner":
+            meters = re.fullmatch(r"/shifts/([0-9]{1,18})/meters", route)
+            if meters:
+                return shift_meter_readings(db, user, method, int(meters[1]), data)
             if method == "GET" and route == "/account-audit":
                 rows, = read_snapshot(db, [("""
                     SELECT a.action, a.created_at, actor.name AS actor, target.name AS target

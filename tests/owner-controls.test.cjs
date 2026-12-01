@@ -62,7 +62,6 @@ test('owner controls work through desktop and mobile screens', async t => {
     await openMoneyTool('To collect');
   };
   await post('manager/login',{email:'manager@demo.local',password:'ManagerDemo123!'});
-  await post('manager/shift',{openings:{1:100,2:200}});
   await page.goto(origin + '/owner');
   await page.getByRole('button',{name:'Fill demo sign-in'}).click();
   await page.getByRole('button',{name:'Sign in',exact:true}).click();
@@ -76,6 +75,27 @@ test('owner controls work through desktop and mobile screens', async t => {
   await page.reload();
   await page.getByRole('heading',{name:'Station overview',exact:true}).waitFor();
   assert.equal(await setup.count(),0);
+
+  await page.getByRole('button',{name:'More',exact:true}).click();
+  await page.getByRole('button',{name:'Settings',exact:true}).click();
+  await page.getByLabel('P-01 first opening (L)',{exact:true}).fill('100');
+  await page.getByRole('button',{name:'Save meter readings',exact:true}).click();
+  await page.getByRole('status').getByText('Meter readings saved.').waitFor();
+  const shift = await post('manager/shift',{openings:{2:200}});
+  assert.equal(shift.nozzles[0].opening,100000);
+  await page.getByRole('button',{name:'More',exact:true}).click();
+  await page.getByRole('button',{name:'Settings',exact:true}).click();
+  const initialReading = page.getByLabel('P-01 current opening (L)',{exact:true});
+  await initialReading.waitFor();
+  assert.equal(await initialReading.inputValue(),'100');
+  assert.equal(await initialReading.getAttribute('readonly'),'');
+  await page.getByRole('button',{name:'More',exact:true}).click();
+  await page.getByRole('button',{name:'Operations',exact:true}).click();
+  await page.getByRole('button',{name:'Enter closing meter readings',exact:true}).click();
+  const closingMeters = page.getByRole('dialog',{name:'Closing meter readings'});
+  await closingMeters.getByLabel('P-01 closing reading (L)').fill('110.125');
+  await closingMeters.getByRole('button',{name:'Save closing readings',exact:true}).click();
+  await page.getByRole('alert').getByText('Closing readings saved to the shift draft.').waitFor();
 
   await page.getByRole('button', {name:'More',exact:true}).click();
   await page.getByRole('button', {name:'Station items',exact:true}).click();
@@ -112,6 +132,7 @@ test('owner controls work through desktop and mobile screens', async t => {
   await managerPage.setViewportSize({width:320,height:780});
   await managerPage.goto(origin + '/manager');
   await managerPage.getByRole('heading', {name:'Shift entries',exact:true}).waitFor();
+  assert.equal(await managerPage.getByLabel('P-01 closing reading (L)').inputValue(),'110.125');
   const managerBell = managerPage.locator('#station-notifications');
   await managerBell.getByText('2',{exact:true}).waitFor();
   await managerBell.click();

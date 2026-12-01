@@ -326,6 +326,50 @@ class WorkflowTest(unittest.TestCase):
         self.assertIsNotNone(dashboard["shifts"][1]["reviewed_at"])
         self.assertEqual(self.expect(200, "/api/owner/dashboard?date=2026-11-21")["shifts"], [])
 
+    def test_owner_sets_first_nozzle_readings_and_contributes_closing_readings(self):
+        self.login()
+        settings = "/api/owner/settings"
+        shift_path = "/api/manager/shift"
+        self.expect(404, "/api/manager/settings", {"nozzle_openings": {"1": 1}})
+        self.expect(400, settings, {"nozzle_openings": {"1": 100, "999": 220}})
+        self.expect(400, settings, {"nozzle_openings": {"1": 100, "2": "200.0019"}})
+        self.assertIsNone(self.expect(200, shift_path)["setup"]["nozzles"][0]["opening"])
+        self.expect(200, settings, {"nozzle_openings": {"1": "100.125", "2": 0}})
+        self.expect(200, settings, {"nozzle_openings": {"2": ""}})
+        ready = self.expect(200, shift_path)["setup"]["nozzles"]
+        self.assertEqual((ready[0]["opening"], ready[0]["opening_source"], ready[1]["opening"]),
+                         (100125, "owner", None))
+        first = self.expect(200, shift_path, {"openings": {"2": "200"}})
+        self.assertEqual([n["opening"] for n in first["nozzles"]], [100125, 200000])
+        self.expect(409, settings, {"nozzle_openings": {"2": 201}})
+        self.assertEqual(self.expect(200, settings)["setup"]["nozzles"][1]["opening"], 200000)
+        owner = f"/api/owner/shifts/{first['id']}/meters"
+        manager = f"/api/manager/shifts/{first['id']}"
+        self.expect(404, manager + "/meters")
+        self.expect(200, manager + "/draft", {"version": 0, "data": {
+            "values": {"cash": "3000", "closing_2": "220"},
+            "entries": {"expenses": [{"amount": "6", "note": "Cleaning"}]},
+        }})
+        self.expect(409, owner, {"version": 0, "closings": {"1": "121"}})
+        self.expect(400, owner, {"version": 1, "closings": {"1": "99"}})
+        self.expect(400, owner, {"version": 1, "closings": {"3": "121"}})
+        self.expect(200, owner, {"version": 1, "closings": {"1": "121.125"}})
+        meters = self.expect(200, owner)
+        self.assertEqual([n["closing"] for n in meters["nozzles"]], ["121.125", "220"])
+        draft = self.expect(200, manager + "/draft")
+        self.assertEqual(draft["data"]["values"], {"closing_1": "121.125", "closing_2": "220", "cash": "3000"})
+        self.assertEqual(draft["data"]["entries"]["expenses"][0]["note"], "Cleaning")
+        closing = {"draft_version": 1, "closings": {"1": "121.125", "2": 220}, "collections": {}, "counted": 0}
+        self.expect(409, manager + "/submit", closing)
+        self.assertEqual(self.expect(200, "/api/owner/daily-report")["shifts"], [])
+        self.expect(200, manager + "/submit", closing | {"draft_version": 2})
+        self.expect(409, owner, {"version": 2, "closings": {"1": "122"}})
+        self.expect(409, settings, {"nozzle_openings": {"1": "1"}})
+        self.expect(200, settings, {"nozzle": {"code": "P-02", "fuel": "Petrol"}})
+        self.expect(200, settings, {"nozzle_openings": {"3": 0}})
+        second = self.expect(200, shift_path, {"openings": {}})
+        self.assertEqual([n["opening"] for n in second["nozzles"]], [121125, 220000, 0])
+
     def test_daily_report_payment_reconciliation_and_stock_carry_forward(self):
         self.login()
         first = self.expect(200, "/api/manager/shift", {"openings": {"1": "100", "2": "200"}})
