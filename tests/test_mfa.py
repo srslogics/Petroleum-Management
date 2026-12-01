@@ -34,6 +34,10 @@ class MFAWorkflowTest(TestCase):
         status, setup = browser.request(path + "/mfa/setup", {"password": credentials["password"]})
         self.assertEqual(status, 200, setup)
         seed = setup["setup_key"]
+        self.assertEqual(browser.response_headers[path + "/mfa/setup"]["Cache-Control"], "no-store")
+        modules = setup["qr_modules"]
+        self.assertGreater(len(modules), 21)
+        self.assertTrue(all(len(row) == len(modules) and set(row) <= {"0", "1"} for row in modules))
         status, result = browser.request(path + "/mfa/enable", {"code": totp(seed, int(self.clock.return_value) // 30)})
         self.assertEqual(status, 200, result)
         return seed, result["recovery_codes"]

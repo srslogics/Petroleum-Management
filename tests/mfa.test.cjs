@@ -44,6 +44,11 @@ test('both apps can enroll an authenticator and sign in with a recovery code', a
     await page.getByRole('button',{name:'Account security'}).click();
     await page.getByLabel('Current password').fill(password);
     await page.getByRole('button',{name:'Set up authenticator'}).click();
+    const qr = page.getByRole('img',{name:'Authenticator setup QR code',exact:true});
+    await qr.waitFor();
+    assert.ok(await qr.locator('path').getAttribute('d'));
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    await page.getByText('Use a setup key',{exact:true}).click();
     const seed = await page.getByLabel('Setup key').inputValue();
     const code = execFileSync(python, ['-c','import sys,time; from mfa import totp; print(totp(sys.argv[1],int(time.time())//30))',seed],
       {cwd:path.join(__dirname,'..'),encoding:'utf8'}).trim();

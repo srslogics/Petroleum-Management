@@ -6,7 +6,9 @@ import hmac
 import re
 import secrets
 from time import time
+from urllib.parse import quote, urlencode
 
+import qrcode
 from cryptography.fernet import Fernet, InvalidToken
 
 from database import execute_many, transaction
@@ -63,6 +65,16 @@ def matching_step(seed, code, last_step):
 
 def recovery_hash(user_id, code):
     return hashlib.sha256(f"{user_id}:{code}".encode()).hexdigest()
+
+
+def authenticator_qr(seed, login_id):
+    issuer = "Tuljai Petroleum"
+    label = f"{quote(issuer, safe='')}:{quote(login_id.replace(':', ' '), safe='')}"
+    params = urlencode({"secret": seed, "issuer": issuer}, quote_via=quote)
+    qr = qrcode.QRCode(border=4)
+    qr.add_data(f"otpauth://totp/{label}?{params}")
+    qr.make(fit=True)
+    return ["".join("1" if module else "0" for module in row) for row in qr.get_matrix()]
 
 
 class MFA:
@@ -124,7 +136,7 @@ class MFA:
             password_account = verify_password(data.get("password"))
 
         with transaction(db, immediate=True):
-            current = db.execute("""SELECT u.salt FROM sessions s JOIN users u ON u.id = s.user_id
+            current = db.execute("""SELECT u.salt, u.login_id FROM sessions s JOIN users u ON u.id = s.user_id
                                    WHERE s.token_hash = ? AND s.user_id = ? AND s.expiry > ?""",
                                  (session_hash, user_id, int(time()))).fetchone()
             if not current or (route != "/mfa/enable" and current["salt"] != password_account):
@@ -146,7 +158,7 @@ class MFA:
                             ON CONFLICT(user_id) DO UPDATE SET session_hash=excluded.session_hash,
                             encrypted_seed=excluded.encrypted_seed, expires_at=excluded.expires_at""",
                            (user_id, session_hash, self.encrypt(user_id, seed), int(time()) + 600))
-                return {"setup_key": seed}
+                return {"setup_key": seed, "qr_modules": authenticator_qr(seed, current["login_id"])}
             else:
                 pending = db.execute("""SELECT encrypted_seed FROM mfa_enrollments WHERE user_id = ?
                                        AND session_hash = ? AND expires_at > ?""",

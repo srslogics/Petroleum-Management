@@ -27,18 +27,34 @@ function showAccountSecurity(state) {
       return;
     }
     const setup = await api("/mfa/setup", fields(form));
-    showAuthenticatorSetup(setup.setup_key);
+    showAuthenticatorSetup(setup);
   });
 }
 
-function showAuthenticatorSetup(key) {
-  shell(`${heading("", "Set up authenticator", "Add a time-based account in your authenticator app.")}
+function authenticatorQrImage(modules) {
+  const size = modules.length;
+  const path = modules.flatMap((row, y) => Array.from(row, (module, x) => module === "1" ? `M${x} ${y}h1v1h-1z` : "")).join("");
+  return `<svg class="authenticator-qr" width="228" height="228" viewBox="0 0 ${size} ${size}"
+    role="img" aria-label="Authenticator setup QR code" shape-rendering="crispEdges">
+    <rect width="${size}" height="${size}" fill="#fff"/><path d="${path}" fill="#000"/>
+  </svg>`;
+}
+
+function showAuthenticatorSetup({setup_key: key, qr_modules: modules}) {
+  shell(`${heading("", "Set up authenticator")}
     <section class="card card-flow security-card">
-      <header class="section-head"><div><h2>Add the setup key</h2><p>Choose manual setup in your authenticator and name the account Tuljai Petroleum. Keep the key private.</p></div></header>
-      <div class="setup-key">
-        <label>Setup key<input id="mfa-key" readonly value="${safe(key)}" autocomplete="off" spellcheck="false"></label>
-        <button id="mfa-copy-key" class="secondary" type="button">Copy key</button>
-      </div>
+      <header class="section-head"><div><h2>Scan the QR code</h2><p>Open Google Authenticator on your phone, tap + and choose <strong>Scan a QR code</strong>. Keep this code private.</p></div></header>
+      ${authenticatorQrImage(modules)}
+      <details class="business-record authenticator-manual">
+        <summary>Use a setup key</summary>
+        <div class="record-body">
+          <p class="quiet">If you’re setting up on the same phone, copy this key and add it as a time-based account named Tuljai Petroleum.</p>
+          <div class="setup-key">
+            <label>Setup key<input id="mfa-key" readonly value="${safe(key)}" autocomplete="off" spellcheck="false"></label>
+            <button id="mfa-copy-key" class="secondary" type="button">Copy key</button>
+          </div>
+        </div>
+      </details>
       <form id="mfa-enable" class="business-form record-actions"><h3>Verify your authenticator</h3>
         <label>Six-digit code<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
         ${errorbox}<button class="primary">Turn on verification</button>
