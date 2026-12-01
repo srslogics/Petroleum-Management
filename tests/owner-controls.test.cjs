@@ -79,10 +79,18 @@ test('owner controls work through desktop and mobile screens', async t => {
   await page.getByRole('button',{name:'More',exact:true}).click();
   await page.getByRole('button',{name:'Settings',exact:true}).click();
   await page.getByLabel('P-01 first opening (L)',{exact:true}).fill('100');
+  await page.getByRole('button',{name:'Edit name for D-01',exact:true}).click();
+  const renameNozzle = page.getByRole('dialog',{name:'Edit nozzle name',exact:true});
+  await renameNozzle.getByLabel('Nozzle name',{exact:true}).fill('Diesel 1');
+  await renameNozzle.getByRole('button',{name:'Save name',exact:true}).click();
+  await page.getByRole('alert').getByText('Nozzle name saved.').waitFor();
+  await page.getByLabel('Diesel 1 first opening (L)',{exact:true}).waitFor();
+  assert.equal(await page.getByLabel('P-01 first opening (L)',{exact:true}).inputValue(),'100');
   await page.getByRole('button',{name:'Save meter readings',exact:true}).click();
   await page.getByRole('status').getByText('Meter readings saved.').waitFor();
   const shift = await post('manager/shift',{openings:{2:200}});
   assert.equal(shift.nozzles[0].opening,100000);
+  assert.equal(shift.nozzles[1].code,'Diesel 1');
   await page.getByRole('button',{name:'More',exact:true}).click();
   await page.getByRole('button',{name:'Settings',exact:true}).click();
   const initialReading = page.getByLabel('P-01 current opening (L)',{exact:true});

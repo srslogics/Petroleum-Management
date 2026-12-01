@@ -841,6 +841,19 @@ def save_config(db, sid, body):
                 db.execute("INSERT INTO nozzles(station_id, code, fuel) VALUES (?, ?, ?)", (sid, code, fuel))
             except sqlite3.IntegrityError:
                 fail("A nozzle with that code already exists.", 409)
+        if "rename_nozzle" in body:
+            rename = mapping(body["rename_nozzle"], "nozzle name", ("id", "code"))
+            ident = rename.get("id")
+            if type(ident) is not int or not 0 < ident < 10**18:
+                fail("Choose a valid nozzle.")
+            code = required_note(rename.get("code", ""), "a nozzle name", 20)
+            try:
+                renamed = db.execute("UPDATE nozzles SET code = ? WHERE station_id = ? AND id = ? RETURNING id",
+                                     (code, sid, ident)).fetchone()
+            except sqlite3.IntegrityError:
+                fail("A nozzle with that name already exists.", 409)
+            if not renamed:
+                fail("Nozzle not found.", 404)
         if "opening_stock" in body:
             stock = mapping(body["opening_stock"], "opening stock")
             if db.execute("SELECT 1 FROM shifts WHERE station_id = ? AND submitted_at IS NOT NULL", (sid,)).fetchone():

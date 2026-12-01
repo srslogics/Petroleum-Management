@@ -868,7 +868,9 @@ function showSettings({setup, can_edit_opening_stock: canEditStock, shift_open: 
         <h3>Nozzle meter readings</h3>
         <p class="quiet">${shiftOpen ? "For closing readings on the open shift, use Operations." : "Enter the full meter reading for each new nozzle. After its first shift, the last submitted closing reading carries forward."}</p>
         <div class="nozzle-list">${setup.nozzles.map(nozzle => `<div class="nozzle-row">
-          <div><strong>${safe(nozzle.code)}</strong> ${fuelTag(nozzle.fuel)}</div>
+          <div><strong id="nozzle-code-${nozzle.id}">${safe(nozzle.code)}</strong> ${fuelTag(nozzle.fuel)}
+            <button id="rename-nozzle-${nozzle.id}" class="text-button" type="button" aria-label="Edit name for ${safe(nozzle.code)}">Edit name</button>
+          </div>
           ${nozzle.opening_locked && nozzle.opening === null ? '<span class="quiet">Available after this shift</span>'
             : numberField(nozzle.code + " " + nozzle.opening_label + " (L)", String(nozzle.id), {
                 step: "0.001", value: nozzle.opening === null ? undefined : decimal(nozzle.opening, 1000),
@@ -889,6 +891,9 @@ function showSettings({setup, can_edit_opening_stock: canEditStock, shift_open: 
   });
   save("rates", "rates", "Selling rates saved.");
   save("nozzle", "nozzle", "Nozzle added.");
+  for (const nozzle of setup.nozzles) {
+    listen("rename-nozzle-" + nozzle.id, event => openNozzleName(nozzle, event.currentTarget));
+  }
   if (canEditStock) save("stock", "opening_stock", "Opening stock saved.");
   else document.querySelector("#stock").addEventListener("submit", event => event.preventDefault());
   if (canEditMeters) {
@@ -897,6 +902,25 @@ function showSettings({setup, can_edit_opening_stock: canEditStock, shift_open: 
       Object.fromEntries([...form.querySelectorAll("input:not([readonly])")]
         .filter(input => input.value !== input.defaultValue).map(input => [input.name, input.value])));
   }
+}
+
+function openNozzleName(nozzle, button) {
+  const dialog = moneyDialog("Edit nozzle name", `<form id="rename-nozzle-form" class="money-form">
+    <label>Nozzle name<input name="code" value="${safe(nozzle.code)}" maxlength="20" required></label>
+    <p class="money-form-hint">The next shift uses this name.</p>
+    ${errorbox}<button class="primary">Save name</button>
+  </form>`);
+  bindForm("rename-nozzle-form", async form => {
+    const setup = await api("/settings", {rename_nozzle: {id: nozzle.id, code: form.elements.code.value}});
+    if (!button.isConnected) return;
+    nozzle.code = setup.nozzles.find(row => row.id === nozzle.id).code;
+    document.getElementById("nozzle-code-" + nozzle.id).textContent = nozzle.code;
+    button.setAttribute("aria-label", "Edit name for " + nozzle.code);
+    const input = document.getElementById("nozzle-openings").elements.namedItem(String(nozzle.id));
+    if (input) input.labels[0].replaceChildren(nozzle.code + " " + nozzle.opening_label + " (L)", input);
+    if (form.isConnected) dialog.close();
+    showBusinessNotice("Nozzle name saved.");
+  });
 }
 
 async function initialize() {
