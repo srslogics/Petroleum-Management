@@ -79,9 +79,32 @@ function currentShiftCard(active) {
         <dt><strong>${safe(item.code)}</strong> ${fuelTag(item.fuel)}</dt><dd>${volume(item.opening)}</dd>
       </div>`).join('')}</dl>
     </div>
-    <p class="quiet">Closing entries appear here after the manager submits the shift. Unsaved entries stay on the manager’s device.</p>`
+    <button id="record-shift-meters" type="button" class="secondary">Enter closing meter readings</button>`
       : '<p class="inline-empty">No shift is currently open.</p>'}
   </section>`;
+}
+
+async function openShiftMeterReadings(active, button) {
+  const path = "/shifts/" + active.id + "/meters";
+  const {nozzles, version} = await api(path);
+  if (!button.isConnected) return;
+  const dialog = moneyDialog("Closing meter readings", `<form id="shift-meter-form" class="money-form">
+    <p class="money-form-hint">Shift #${active.id}. Saved readings appear in the manager’s shift draft for review and submission.</p>
+    ${nozzles.map(nozzle => `<div>
+      ${numberField(nozzle.code + " closing reading (L)", String(nozzle.id), {
+        step: "0.001", min: decimal(nozzle.opening, 1000), value: nozzle.closing, placeholder: "Enter meter reading",
+      })}
+      <small>Opening ${volume(nozzle.opening)} · ${safe(nozzle.fuel)}</small>
+    </div>`).join("")}
+    ${errorbox}<button class="primary">Save closing readings</button>
+  </form>`);
+  const original = fields(dialog.querySelector("form"));
+  bindForm("shift-meter-form", async form => {
+    const closings = Object.fromEntries(Object.entries(fields(form)).filter(([id, value]) => original[id] !== value));
+    await api(path, {version, closings});
+    dialog.close();
+    showBusinessNotice("Closing readings saved to the shift draft.");
+  });
 }
 
 function showOperations(data) {
@@ -106,6 +129,7 @@ function showOperations(data) {
       </details>`).join('')}</div>` : '<p class="inline-empty">No correction requests.</p>'}
     </section>`, 'operations');
   listen('refresh-operations', () => openBusiness('operations'));
+  if (data.active) listen('record-shift-meters', event => openShiftMeterReadings(data.active, event.currentTarget));
   fuelNames.forEach(fuel => saveBusinessForm('tank-' + fuel, '/tanks', {fuel}, 'operations'));
   data.corrections.forEach(item => {
     listen('correction-shift-' + item.id, () => openShiftReport(item.shift_id, 'operations'));

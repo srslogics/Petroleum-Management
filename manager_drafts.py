@@ -45,7 +45,7 @@ def draft_route(db, user, method, route, body, *, fail, note, now, in_transactio
         if type(version) is not int or version < 0:
             fail('Reload the saved draft before saving.')
         if version != (saved['version'] if saved else 0):
-            fail('Another manager or tab updated this draft. Load the saved draft before editing again.', 409)
+            fail('This draft was updated elsewhere. Load the saved draft before editing again.', 409)
         data = body.get('data')
         if not isinstance(data, dict) or set(data) != {'values', 'entries'}:
             fail('Enter valid draft entries.')
@@ -74,9 +74,13 @@ def draft_route(db, user, method, route, body, *, fail, note, now, in_transactio
                 if category == 'deliveries' and cleaned.get('fuel') not in ('Petrol','Diesel'):
                     fail('Choose Petrol or Diesel.')
                 clean_entries[category].append(cleaned)
-        saved_at = now()
-        db.execute('''INSERT INTO manager_shift_drafts VALUES (?, ?, ?, ?, ?, ?)
-                      ON CONFLICT(shift_id) DO UPDATE SET version=excluded.version, data_json=excluded.data_json,
-                      saved_by=excluded.saved_by, saved_at=excluded.saved_at''',
-                   (shift_id, sid, version+1, json.dumps(dict(values=clean_values,entries=clean_entries)), user['id'], saved_at))
-        return dict(version=version+1, saved_at=saved_at, actor=user['name'])
+        return save_draft(db, user, shift_id, version, dict(values=clean_values, entries=clean_entries), now)
+
+
+def save_draft(db, user, shift_id, version, data, now):
+    saved_at = now()
+    db.execute('''INSERT INTO manager_shift_drafts VALUES (?, ?, ?, ?, ?, ?)
+                  ON CONFLICT(shift_id) DO UPDATE SET version=excluded.version, data_json=excluded.data_json,
+                  saved_by=excluded.saved_by, saved_at=excluded.saved_at''',
+               (shift_id, user['station_id'], version+1, json.dumps(data), user['id'], saved_at))
+    return dict(version=version+1, saved_at=saved_at, actor=user['name'])
