@@ -17,6 +17,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from database import transaction, execute_many, open_db, read_snapshot
 from outgoings import Ledger
 from manager_drafts import draft_route
+from shift_tills import load_tills, save_till
 
 class RejectRedirects(HTTPRedirectHandler):
     def redirect_request(self, request, response, code, message, headers, url):
@@ -436,7 +437,9 @@ class Automation:
             shift=self.db.execute('SELECT * FROM shifts WHERE id=? AND station_id=?',(ident,self.sid)).fetchone()
             data=draft['data'] or dict(values={},entries={})
             for category in ('payments','deliveries','expenses'):data['entries'].setdefault(category,[])
-            nozzles={n['code'].casefold():n for n in json.loads(shift['opening_json'])['nozzles']}
+            opening = json.loads(shift['opening_json'])
+            per_till = opening.get('per_till')
+            nozzles = {n['code'].casefold(): n for n in opening['nozzles']}
             statements=[]
             for offset in range(0,len(ids),500):
                 chunk=ids[offset:offset+500]
@@ -458,6 +461,26 @@ class Automation:
                 else:
                     if any(e.get('reference','').casefold()==item['reference'].casefold() for e in data['entries']['payments']):self.fail('A payment reference is already in this shift draft.',409)
                     payment_groups.setdefault(item['method'],[]).append((row['id'],item))
+            if per_till and 'cash' in payment_groups:
+                manager_id = self.user['id']
+                mine = next((till for till in load_tills(self.db, ident) if till['manager_id'] == manager_id), None)
+                if not mine or mine['closed_at']:
+                    self.fail('Open My till before applying cash collections.', 409)
+                payments = mine['entries']['payments']
+                if len(payments) >= 100:
+                    self.fail('Your till supports up to 100 cash batches.')
+                cash_group = payment_groups.pop('cash')
+                references = {entry['reference'].casefold() for entry in payments}
+                if any(item['reference'].casefold() in references for _, item in cash_group):
+                    self.fail('A cash reference is already in your till.', 409)
+                amount = sum(item['amount'] for _, item in cash_group)
+                self.amount(f'{amount/100:.2f}')
+                digest = hashlib.sha256(','.join(str(i) for i, _ in sorted(cash_group)).encode()).hexdigest()[:16]
+                payments.append(dict(method='cash', amount=amount, party='', reference='IMPORT-'+digest,
+                                     note=f'{len(cash_group)} imported collections; source references retained in Automation'))
+                mine['cash'] = sum(entry['amount'] for entry in payments)
+                self.amount(f"{mine['cash']/100:.2f}")
+                save_till(self.db, ident, manager_id, mine)
             for method,group in payment_groups.items():
                 digest=hashlib.sha256(','.join(str(i) for i,_ in sorted(group)).encode()).hexdigest()[:16]
                 amount=sum(item['amount'] for _,item in group)
@@ -467,7 +490,9 @@ class Automation:
             for method in ('cash','upi','card'):
                 entries=[e for e in data['entries']['payments'] if e['method']==method]
                 if entries:data['values'][method]=f"{sum(self.amount(e['amount']) for e in entries)/100:.2f}"
-            saved=draft_route(self.db,self.user,'POST',f'/shifts/{ident}/draft',dict(version=draft['version'],data=data),**helpers,in_transaction=True)
+            saved = draft
+            if meter_codes or payment_groups:
+                saved=draft_route(self.db,self.user,'POST',f'/shifts/{ident}/draft',dict(version=draft['version'],data=data),**helpers,in_transaction=True)
             updates=[("UPDATE automation_imports SET status='applied',matched_type='shift',matched_id=?,applied_by=?,applied_at=? WHERE id=? AND station_id=?",(str(ident),self.user['id'],self.now(),row['id'],self.sid)) for row in chosen]
             for offset in range(0,len(updates),500):execute_many(self.db,updates[offset:offset+500])
         return saved

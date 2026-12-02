@@ -370,6 +370,65 @@ class WorkflowTest(unittest.TestCase):
         second = self.expect(200, shift_path, {"openings": {}})
         self.assertEqual([n["opening"] for n in second["nozzles"]], [121125, 220000, 0])
 
+    def test_independent_tills_lock_and_reconcile_one_station_shift(self):
+        self.login()
+        credentials = {"identifier": "9000000003", "password": "AnotherManagerPass!"}
+        self.expect(200, "/api/owner/managers", {"name": "Ravi Kumar", "phone": credentials["identifier"],
+                                                "password": credentials["password"]})
+        other = Browser(self.browser.application)
+        self.assertEqual(other.request("/api/manager/login", credentials)[0], 200)
+        shift = self.expect(200, "/api/manager/shift", {"openings": {"1": 100, "2": 200}, "opening_cash": 100})
+        self.assertTrue(shift["per_till"])
+        root = f"/api/manager/shifts/{shift['id']}"
+        tills = root + "/tills"
+        opening_a = self.expect(200, tills)
+        code, opening_b = other.request(tills, {"action": "open", "opening_cash": 200})
+        self.assertEqual(code, 200, opening_b)
+        self.assertEqual(opening_b["open_count"], 2)
+        self.assertEqual(opening_b["mine"]["manager"], "Ravi Kumar")
+        self.assertNotIn("tills", opening_b)
+
+        closing = {"closings": {"1": 110, "2": 210}, "collections": {"upi": 100}, "till_revision": opening_b["revision"]}
+        self.expect(409, root + "/submit", closing)
+        self.expect(400, root + "/draft", {"version": 0, "data": {"values": {"cash": "2"}, "entries": {}}})
+        a = {"action": "close", "version": opening_a["mine"]["version"], "opening_cash": 100, "cash": 500,
+             "counted": 545, "entries": {"expenses": [{"amount": 50, "note": "Cleaning", "reference": "EXP-1"}]}}
+        b = {"action": "close", "version": opening_b["mine"]["version"], "opening_cash": 200,
+             "cash": 250, "expenses": 10, "counted": 445}
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            closing_a = executor.submit(self.browser.request, tills, a)
+            closing_b = executor.submit(other.request, tills, b)
+            self.assertEqual(closing_a.result()[0], 200)
+            self.assertEqual(closing_b.result()[0], 200)
+        self.expect(409, tills, a)
+        self.expect(409, root + "/submit", closing)
+        state = self.expect(200, tills)
+        self.assertEqual(state["open_count"], 0)
+        self.assertEqual(state["totals"]["counted"], 99000)
+        self.assertEqual(state["totals"]["cash_difference"], 0)
+        self.expect(200, root + "/submit", closing | {"till_revision": state["revision"]})
+        self.expect(409, tills, {"action": "open", "opening_cash": 100})
+
+        daily = self.expect(200, "/api/owner/daily-report")
+        self.assertEqual(daily["till"], {"opening_cash": 30000, "expenses": 6000, "expected": 99000,
+                         "counted": 99000, "cash_difference": 0, "shortage": 500, "overage": 500})
+        drawers = daily["shifts"][0]["tills"]
+        self.assertEqual([(t["manager"], t["cash_difference"]) for t in drawers],
+                         [("Asha Patil", -500), ("Ravi Kumar", 500)])
+        business = self.expect(200, "/api/owner/business")
+        self.assertEqual([s["expected"] for s in business["settlements"] if s["method"] == "cash"], [69000])
+        self.assertEqual(len([e for e in business["exceptions"] if e["kind"] == "Till cash difference"]), 2)
+
+        path = f"/api/owner/shifts/{shift['id']}"
+        report = self.expect(200, path)
+        corrected = self.expect(200, path + "/revise", {
+            "closings": closing["closings"], "collections": closing["collections"], "expected_version": report["version"],
+            "correction_reason": "Recounted till", "till_corrections": {str(drawers[0]["manager_id"]): {"counted": 550}},
+        })
+        self.assertEqual(corrected["cash_difference"], 500)
+        self.assertEqual(corrected["tills"][0]["entries"]["expenses"][0]["reference"], "EXP-1")
+        self.assertEqual(len(corrected["revisions"]), 1)
+
     def test_nozzle_rename_preserves_meter_history_and_applies_to_next_shift(self):
         self.login()
         settings = "/api/owner/settings"
@@ -415,7 +474,7 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(response["payments"], {"cash": 150000, "upi": 140000, "card": 96800, "credit": 0})
         self.assertEqual((response["sales"], response["receipts"], response["accounted"], response["sales_difference"]),
                          (393600, 386800, 386800, -6800))
-        self.assertEqual(response["till"], {"expenses": 5000, "expected": 145000, "counted": 145000,
+        self.assertEqual(response["till"], {"opening_cash": 0, "expenses": 5000, "expected": 145000, "counted": 145000,
                                            "cash_difference": 0, "shortage": 1000, "overage": 1000})
         self.assertEqual(response["nozzles"][0], {
             "code": "P-01", "fuel": "Petrol", "opening": 100000, "closing": 120000, "litres": 20000,

@@ -311,7 +311,7 @@ function bindForm(id, onSubmit, expire = true) {
     form.setAttribute("aria-busy", "true");
     errorbox.textContent = "";
     try {
-      await onSubmit(form);
+      await onSubmit(form, button);
     } catch (error) {
       if (expire && error.status === 401) {
         showLogin("Your session has expired. Sign in again.");
@@ -403,6 +403,8 @@ function showManager(state) {
       <section class="card card-flow shift-start"><h2>Selling rates</h2><dl class="key-values">
         ${fuelNames.map(fuel => `<div><dt>${fuel}</dt><dd>${setup.fuels[fuel].rate ? money(setup.fuels[fuel].rate) + " / L" : "Not set"}</dd></div>`).join("")}
       </dl>
+      ${numberField("Opening cash in your till (₹)", "opening_cash", {required: true, value: "0.00"})}
+      <p class="quiet">Enter the cash already in your till when you start.</p>
       ${missingRates ? `<div class="inline-warning">${icon("warning")}<div><strong>Waiting for fuel rates</strong><p>Ask the owner to set the selling rates in Station settings before you open the shift.</p></div></div>`
         : `${errorbox}<button class="primary">Open shift ${icon("arrow")}</button>`}</section>
     </form>`);
@@ -413,13 +415,15 @@ function showManager(state) {
   bindForm("open-shift", async form => {
     const values = fields(form);
     const openings = Object.fromEntries(setup.nozzles.map(nozzle => [nozzle.id, values["opening_" + nozzle.id]]));
-    const active = await api("/shift", { openings });
+    const active = await api("/shift", {openings, opening_cash: values.opening_cash});
     lastSubmission = undefined;
     showManagerEntry(active);
   });
 }
 
 function showClosing(active, original = null, source = "home") {
+  const tills = original?.tills || [];
+  const editableMethods = Object.keys(methodNames).filter(key => !tills.length || key !== "cash");
   shell(`${heading("Shift #" + active.id + " · " + businessDay(active.business_date), original ? "Correct submitted shift" : "Close shift",
     "Enter the closing readings and reconcile the till before submitting.")}
     <form id="close-shift">
@@ -446,13 +450,13 @@ function showClosing(active, original = null, source = "home") {
           </section>
           ${entrySection("deliveries", "Fuel delivery entries", "Record each delivery with its supplier and challan. Entries calculate the delivery totals above.")}
           ${entrySection("payments", "Payment entries", "Add transactions or settlement batches. Entries calculate the total for that payment method below. Credit entries require a customer name.")}
-          ${entrySection("expenses", "Till expense entries", "Record each expense paid from the till. Entries calculate the expense total below.")}
+          ${tills.length ? `<section class="card"><h2>Opening and closing cash by till</h2>${tillCorrectionFields(tills)}</section>`
+            : entrySection("expenses", "Till expense entries", "Record each expense paid from the till. Entries calculate the expense total below.")}
           <section class="card">
             <header class="section-head"><div><h2>Collections and till</h2><p>Enter totals directly or add detailed entries above. Totals with entries are calculated automatically.</p></div></header>
             <div class="field-grid">
-              ${Object.entries(methodNames).map(([key, label]) => numberField(label + " (₹)", key)).join("")}
-              ${numberField("Till expenses (₹)", "expenses")}
-              ${numberField("Actual cash counted (₹)", "counted", { required: true })}
+              ${editableMethods.map(key => numberField(methodNames[key] + " (₹)", key)).join("")}
+              ${tills.length ? "" : numberField("Till expenses (₹)", "expenses") + numberField("Actual cash counted (₹)", "counted", {required: true})}
             </div>
             <label>Expense note <span class="quiet">(optional)</span><textarea name="expense_note" maxlength="250" rows="2"></textarea></label>
             <label>Shift notes / handover<textarea name="shift_note" maxlength="1000" rows="3" placeholder="Equipment issues, delivery concerns or handover instructions"></textarea></label>
@@ -466,6 +470,7 @@ function showClosing(active, original = null, source = "home") {
             <div><dt>Collections − metered sales</dt><dd id="collections-diff">—</dd></div>
           </dl>
           <dl class="key-values">
+            ${tills.length ? '<div><dt>Opening cash</dt><dd id="opening-cash">—</dd></div>' : ""}
             <div><dt>Cash collections</dt><dd id="cash">—</dd></div>
             <div><dt>Less till expenses</dt><dd id="expenses">—</dd></div>
             <div><dt>Expected cash</dt><dd id="expected">—</dd></div>
@@ -485,7 +490,9 @@ function showClosing(active, original = null, source = "home") {
       correction_reason: values.correction_reason, expected_version: original?.version,
       closings: Object.fromEntries(active.nozzles.map(nozzle => [nozzle.id, values["closing_" + nozzle.id]])),
       deliveries: byFuel("delivery_"), physical: byFuel("physical_"),
-      collections: Object.fromEntries(Object.keys(methodNames).map(key => [key, values[key]])),
+      collections: Object.fromEntries(editableMethods.map(key => [key, values[key]])),
+      till_corrections: tills.length ? Object.fromEntries(tills.map(till => [till.manager_id,
+        Object.fromEntries(["opening_cash", "counted"].map(key => [key, values["till_" + key + "_" + till.manager_id]]))])) : undefined,
       expenses: values.expenses, counted: values.counted, expense_note: values.expense_note,
       entries: collectEntries(form), shift_note: values.shift_note,
     });
@@ -496,7 +503,7 @@ function showClosing(active, original = null, source = "home") {
     }
     await showHome();
   });
-  bindManagerEntries(form, active);
+  bindManagerEntries(form, active, {paymentMethods: editableMethods});
   if (original) {
     listen("cancel-correction", () => showReport(original, source));
     fillCorrectionForm(form, original);
@@ -532,16 +539,20 @@ function updatePreview(form, active) {
   }
   const sales = hasAllReadings ? fuelNames.reduce((total, fuel) =>
     total + Number((sold[fuel] * BigInt(active.rates[fuel]) + 500n) / 1000n), 0) : null;
-  const collections = Object.keys(methodNames).filter(key => form.elements[key]).map(key => inputAmount(form, key, 100));
+  const tillTotals = active.per_till ? active.tillState?.totals : active.tills?.length ? correctedTillTotals(form, active.tills) : null;
+  const cash = form.elements.cash ? inputAmount(form, "cash", 100) : tillTotals?.cash ?? null;
+  const expenses = form.elements.expenses ? inputAmount(form, "expenses", 100) : tillTotals?.expenses ?? null;
+  const counted = form.elements.counted ? inputAmount(form, "counted", 100, true) : tillTotals?.counted ?? null;
+  const opening = active.per_till || active.tills?.length ? tillTotals?.opening_cash ?? null : 0;
+  const expected = [opening, cash, expenses].includes(null) ? null : opening + cash - expenses;
+  const collections = [cash, ...Object.keys(methodNames).filter(key => key !== "cash" && form.elements[key])
+    .map(key => inputAmount(form, key, 100))];
   const collectionTotal = collections.includes(null) ? null : collections.reduce((total, amount) => total + amount, 0);
-  const cash = collections[0];
-  const expenses = inputAmount(form, "expenses", 100);
-  const counted = inputAmount(form, "counted", 100, true);
-  const expected = cash === null || expenses === null ? null : cash - expenses;
   showMetric("metered", sales);
   showMetric("collections-total", collectionTotal);
   showMetric("collections-diff", sales === null || collectionTotal === null ? null : collectionTotal - sales, true);
   showMetric("cash", cash);
+  if (document.getElementById("opening-cash")) showMetric("opening-cash", opening);
   showMetric("expenses", expenses);
   showMetric("expected", expected);
   showMetric("counted", counted);
@@ -717,7 +728,8 @@ function showReport(shift, source = "home") {
     ["Total collections", shift.collection_total],
     ["Collections − metered sales", shift.collection_difference, true],
     ["Till expenses", shift.expenses],
-    ["Expected cash (cash − expenses)", shift.expected],
+    ...(shift.tills?.length ? [["Opening cash", shift.opening_cash]] : []),
+    ["Expected cash", shift.expected],
     ["Actual cash counted", shift.counted],
     ["Cash difference (actual − expected)", shift.cash_difference, true],
   ];
@@ -748,6 +760,9 @@ function showReport(shift, source = "home") {
           </div>`;
         }).join("")}</div>
       </section>
+      ${shift.tills?.length ? `<section class="card"><h2 id="shift-till-heading">Cash by till</h2>
+        ${tillBreakdown("shift-till-heading", shift.tills)}
+        ${shift.tills.filter(till => till.expense_note).map(till => `<p><strong>${safe(till.manager)}</strong> · ${safe(till.expense_note)}</p>`).join("")}</section>` : ""}
       ${recordedEntries(shift.entries, shift.shift_note)}
       ${correctionPanel(shift)}
       <section class="card card-flow"><h2>Owner review</h2>

@@ -48,6 +48,7 @@ function dailyFuelSales(data) {
 function showDailyReport(data) {
   selectedDate = data.date;
   const { payments, till, shifts } = data;
+  const tills = shifts.flatMap(shift => (shift.tills || []).map(drawer => ({...drawer, shift_id: shift.id})));
   const pending = shifts.filter(shift => !shift.reviewed_at).length;
   const hasNotes = shifts.some(shift => shift.expense_note || shift.review_note);
   shell(`<div class="report-client-print">
@@ -77,19 +78,24 @@ function showDailyReport(data) {
         ["Difference against metered sales", money(data.sales_difference), data.sales_difference !== 0],
       ])}
     </section>
-    <section class="ledger-section">
-      <header class="section-head"><h2>Cash counted at close</h2></header>
+    <section class="ledger-section" aria-labelledby="day-cash-heading">
+      <header class="section-head"><h2 id="day-cash-heading">Cash counted at close</h2></header>
       ${reportValues([
+        ["Opening cash", money(till.opening_cash ?? 0)],
         ["Recorded cash", money(payments.cash)],
         ["Till expenses", money(till.expenses)],
         ["Expected cash", money(till.expected)],
         ["Cash counted", money(till.counted), "total"],
-        ["Cash shortages across shifts", money(till.shortage), till.shortage > 0],
-        ["Cash overages across shifts", money(till.overage), till.overage > 0],
+        ["Cash shortages", money(till.shortage), till.shortage > 0],
+        ["Cash overages", money(till.overage), till.overage > 0],
         ["Net difference (counted − expected)", money(till.cash_difference), till.cash_difference !== 0],
       ])}
     </section>
   </div>
+  ${tills.length ? `<section class="ledger-section">
+    <header class="section-head"><div><h2 id="day-tills-heading">Cash by till</h2><p>Expected cash = opening cash + cash collected − till expenses.</p></div></header>
+    ${tillBreakdown("day-tills-heading", tills)}
+  </section>` : ""}
   ${ledgerSummary([
     ["Volume sold", volume(data.litres)], ["Submitted shifts", shifts.length], ["Awaiting review", pending],
   ])}
@@ -167,9 +173,10 @@ function dailyCsv(data) {
     ["Card (INR)", m(data.payments.card)], ["Credit sales (INR)", m(data.payments.credit)],
     ["Receipts excluding credit (INR)", m(data.receipts)], ["Receipts plus credit (INR)", m(data.accounted)],
     ["Receipts plus credit minus metered sales (INR)", m(data.sales_difference)],
+    ["Opening cash (INR)", m(data.till.opening_cash ?? 0)],
     ["Till expenses (INR)", m(data.till.expenses)], ["Expected cash (INR)", m(data.till.expected)],
     ["Counted cash (INR)", m(data.till.counted)], ["Net cash difference (INR)", m(data.till.cash_difference)],
-    ["Shift shortages (INR)", m(data.till.shortage)], ["Shift overages (INR)", m(data.till.overage)], [],
+    ["Cash shortages (INR)", m(data.till.shortage)], ["Cash overages (INR)", m(data.till.overage)], [],
     ["Fuel", "Litres sold", "Sales (INR)", "Rates (INR/L)", "Opening stock (L)", "Deliveries (L)",
       "Closing book stock (L)", "Physical reading (L)", "Reading shift", "Shift submitted (IST)",
       "Book stock at reading (L)", "Physical minus book (L)"],
@@ -191,6 +198,9 @@ function dailyCsv(data) {
     ["Nozzle", "Fuel", "Opening (L)", "Closing (L)", "Sold (L)"],
     ...data.nozzles.map(nozzle => [nozzle.code, nozzle.fuel, l(nozzle.opening), l(nozzle.closing), l(nozzle.litres)]),
   ];
+  const tillRows = data.shifts.flatMap(shift => (shift.tills || []).map(drawer => [shift.id, drawer.manager,
+    ...tillMoneyFields.map(([key]) => m(drawer[key]))]));
+  if (tillRows.length) rows.push([], ["Shift", "Till manager", ...tillMoneyFields.map(([, label]) => label + " (INR)")], ...tillRows);
   rows.push([], ["Shift", "Entry type", "Method / fuel", "Amount (INR)", "Quantity (L)", "Customer / supplier / payee", "Reference", "Description"]);
   for (const shift of data.shifts) {
     for (const [category, entries] of Object.entries(shift.entries || {})) {

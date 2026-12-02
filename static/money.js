@@ -253,7 +253,7 @@ function openMoneyEntry(item) {
 }
 function openMoneyHelp(banking) {
   const content = banking
-    ? '<section><h3>Settlements and deposits</h3><p>Match UPI and card totals to confirmed bank receipts and enter any fees separately. Record cash deposits after the cash reaches the bank.</p></section>'
+    ? '<section><h3>Settlements and deposits</h3><p>Match UPI and card totals to confirmed bank receipts and enter any fees separately. Record cash deposits after the cash reaches the bank. Cash available from a shift with individual tills is the closing count minus opening cash.</p></section>'
     : '<section><h3>Fuel credit</h3><p>Credit from a fuel sale posts when the shift is submitted. Open the sale’s shift report if you need to correct figures after submission.</p></section><section><h3>Other dues</h3><p>Add refunds, loans, reimbursements and other amounts owed. Open a receivable to record a full or partial payment against it.</p></section>';
   moneyDialog(banking ? 'How Banking works' : 'How collections work', `<div class="money-help-content">${content}<section><h3>Correct an entry</h3><p>Open the entry in Activity and void it with a reason. The original remains in history.</p></section></div>`);
 }
