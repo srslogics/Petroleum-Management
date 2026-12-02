@@ -185,7 +185,7 @@ test('typography stays consistent across roles, reports, phone layouts and offli
   await page.locator('.manager-optional summary').filter({hasText:'Payment batch'}).click();
   await page.getByRole('button',{name:'Add entry',exact:true}).click();
   await audit('manager-closing');
-  for(const name of ['Meters & stock','Deliveries','Expenses']){await page.getByRole('button',{name,exact:true}).click();await audit('manager-'+name);}
+  for(const name of ['Meters & stock','Deliveries','Shift notes']){await page.getByRole('button',{name,exact:true}).click();await audit('manager-'+name);}
   await page.getByRole('button',{name:'Owner requests',exact:true}).click();
   await page.getByRole('heading',{name:'Owner requests',exact:true}).waitFor();
   await audit('manager-requests');

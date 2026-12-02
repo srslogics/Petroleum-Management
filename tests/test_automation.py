@@ -127,6 +127,18 @@ class AutomationTest(unittest.TestCase):
         self.assertEqual(self.call('/daily-report')['shifts'],[])
         self.call('/automation/shift-inputs',dict(shift_id=1,row_ids=ids,version=draft['version']),409,role='manager')
 
+    def test_imported_cash_goes_to_the_managers_till(self):
+        self.call('/shift', dict(openings={'1':100, '2':200}, opening_cash=30), role='manager')
+        self.call('/automation/imports', dict(kind='payments', rows=[
+            dict(date='2026-11-23', reference='CASH-1', amount=80, method='cash', shift_id=1),
+        ]), role='manager')
+        ids = [row['id'] for row in self.call('/automation', role='manager')['imports']]
+        self.call('/automation/shift-inputs', dict(shift_id=1, row_ids=ids, version=0), role='manager')
+        self.assertEqual(self.call('/shifts/1/draft', role='manager')['version'], 0)
+        till = self.call('/shifts/1/tills', role='manager')['mine']
+        self.assertEqual((till['opening_cash'], till['cash'], till['expected'], till['version']), (3000, 8000, 11000, 2))
+        self.assertEqual(self.call('/automation', role='manager')['imports'][0]['status'], 'applied')
+
     def test_thousands_of_payments_become_method_totals_not_individual_entries(self):
         self.shift()
         rows=[dict(date='2026-11-23',reference='TXN-'+str(i),amount='1.25',method='upi' if i%2 else 'card') for i in range(1500)]

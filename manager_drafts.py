@@ -50,9 +50,16 @@ def draft_route(db, user, method, route, body, *, fail, note, now, in_transactio
         if not isinstance(data, dict) or set(data) != {'values', 'entries'}:
             fail('Enter valid draft entries.')
         values, entries = data['values'], data['entries']
-        names = {'cash', 'upi', 'card', 'expenses', 'counted', 'expense_note', 'shift_note', 'delivery_Petrol', 'delivery_Diesel', 'physical_Petrol', 'physical_Diesel'}
-        names.update('cash_count_' + str(value) for value in (500,200,100,50,20,10,5,2,1,'other'))
-        names.update('closing_' + str(n['id']) for n in json.loads(shift['opening_json'])['nozzles'])
+        opening = json.loads(shift['opening_json'])
+        per_till = opening.get('per_till')
+        names = {'upi', 'card', 'shift_note', 'delivery_Petrol', 'delivery_Diesel', 'physical_Petrol', 'physical_Diesel'}
+        cash_names = {'cash', 'expenses', 'counted', 'expense_note'}
+        cash_names.update('cash_count_' + str(value) for value in (500, 200, 100, 50, 20, 10, 5, 2, 1, 'other'))
+        if not per_till:
+            names.update(cash_names)
+        if per_till and isinstance(values, dict) and cash_names.intersection(values):
+            fail('Use My till to record cash collections, cash counts and till expenses.')
+        names.update('closing_' + str(n['id']) for n in opening['nozzles'])
         if not isinstance(values, dict) or set(values) - names:
             fail('Unrecognised draft field.')
         clean_values = {key: note(value, key, 1000 if key == 'shift_note' else 250 if key == 'expense_note' else 40) for key, value in values.items()}
@@ -63,6 +70,8 @@ def draft_route(db, user, method, route, body, *, fail, note, now, in_transactio
             rows = entries.get(category, [])
             if not isinstance(rows, list) or len(rows) > 100:
                 fail('Enter up to 100 entries in each section.')
+            if per_till and category == 'expenses' and rows:
+                fail('Use My till to record till expenses.')
             allowed = {'method','amount','reference','note'} if category == 'payments' else {'fuel','quantity','party','reference','note'} if category == 'deliveries' else {'amount','party','reference','note'}
             clean_entries[category] = []
             for row in rows:
@@ -71,6 +80,8 @@ def draft_route(db, user, method, route, body, *, fail, note, now, in_transactio
                 cleaned = {key: note(value, key, 150) for key, value in row.items()}
                 if category == 'payments' and cleaned.get('method') not in ('cash','upi','card'):
                     fail('Managers record cash, UPI and card only. Credit is recorded by the owner.')
+                if per_till and category == 'payments' and cleaned.get('method') == 'cash':
+                    fail('Use My till to record cash collections.')
                 if category == 'deliveries' and cleaned.get('fuel') not in ('Petrol','Diesel'):
                     fail('Choose Petrol or Diesel.')
                 clean_entries[category].append(cleaned)

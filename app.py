@@ -32,6 +32,7 @@ from manager_drafts import DRAFT_SCHEMA, draft_route, draft_query, save_draft, u
 from outgoings import OUTGOING_SCHEMA, Ledger, outgoing_route
 from database import TursoDatabase, execute_many, open_db, read_snapshot, transaction
 from station_items import ITEM_SCHEMA, station_items_route
+from shift_tills import TILL_SCHEMA, add_till, report_tills, till_route
 
 ROOT = Path(__file__).resolve().parent
 TZ = ZoneInfo("Asia/Kolkata")
@@ -184,6 +185,7 @@ CREATE TABLE IF NOT EXISTS reviews (
 """
 
 SCHEMA += OUTGOING_SCHEMA + DRAFT_SCHEMA + AUTOMATION_SCHEMA + MFA_SCHEMA + CONTACTS_SCHEMA + FINANCIAL_SCHEMA + ITEM_SCHEMA
+SCHEMA += TILL_SCHEMA
 
 STATIC_FILES = {
     "/theme.css": "text/css",
@@ -191,6 +193,7 @@ STATIC_FILES = {
     "/typography.css": "text/css", "/money.css": "text/css", "/money.js": "text/javascript", "/contacts.js": "text/javascript",
     "/ledger.js": "text/javascript", "/outgoings.js": "text/javascript", "/outgoings.css": "text/css",
     "/manager-workflow.js": "text/javascript", "/manager-workflow.css": "text/css",
+    "/shift-tills.js": "text/javascript",
     "/mfa.js": "text/javascript", "/auth.css": "text/css",
     "/automation.js": "text/javascript", "/automation.css": "text/css",
     "/items.js": "text/javascript", "/items.css": "text/css",
@@ -441,6 +444,7 @@ def manager_state(db, sid, *, in_write=False):
 def start_shift(db, user, body):
     sid = user["station_id"]
     manual = mapping(body.get("openings", {}), "opening readings")
+    opening_cash = number(body["opening_cash"], 2, "opening cash") if "opening_cash" in body else None
     with transaction(db, immediate=True):
         state = manager_state(db, sid, in_write=True)
         if state["active"]:
@@ -460,8 +464,12 @@ def start_shift(db, user, body):
                    (sid, opened[:10], opened, user["id"], json.dumps({
                        "nozzles": setup["nozzles"],
                        "rates": {fuel: setup["fuels"][fuel]["rate"] for fuel in FUELS},
+                       "per_till": opening_cash is not None,
                    })))
-        return open_shift_public(get_open(db, sid))
+        shift = open_shift_public(get_open(db, sid))
+        if opening_cash is not None:
+            add_till(db, shift["id"], user["id"], opening_cash, opened)
+        return shift
 
 
 def report(db, sid, shift_id):
@@ -576,6 +584,7 @@ def submit_shift(db, user, shift_id, body, *, revision=False):
         if row["submitted_at"] and not revision:
             fail("This shift has already been submitted.", 409)
         payment_limit = 100
+        original = None
         if revision:
             if not row["submitted_at"]:
                 fail("Only a submitted shift can be corrected.", 409)
@@ -591,7 +600,8 @@ def submit_shift(db, user, shift_id, body, *, revision=False):
             version = required_note(body.get("expected_version"), "the report version; reopen the report to correct it", 64)
             if version != hashlib.sha256(row["report_json"].encode()).hexdigest():
                 fail("This report changed while you were editing. Reopen it before correcting the figures.", 409)
-            payment_limit = max(payment_limit, len(json.loads(row["report_json"]).get("entries", {}).get("payments", [])))
+            original = json.loads(row["report_json"])
+            payment_limit = max(payment_limit, len(original.get("entries", {}).get("payments", [])))
         mapping(body.get("entries", {}), "shift entries", ("payments", "deliveries", "expenses"))
         entries = shift_entries(body, payment_limit)
         if user["role"] == "manager":
@@ -605,8 +615,14 @@ def submit_shift(db, user, shift_id, body, *, revision=False):
                 if type(body.get("draft_version")) is not int or body.get("draft_version") != (saved["version"] if saved else 0):
                     fail("This draft changed elsewhere. Reload the saved entries before submitting.", 409)
         draft = json.loads(row["opening_json"])
+        tills = report_tills(db, shift_id, body, original, fail, number, mapping) if draft.get("per_till") else []
         closings = mapping(body.get("closings"), "closing readings", (str(n["id"]) for n in draft["nozzles"]))
         collections_input = mapping(body.get("collections"), "collections", METHODS)
+        if tills and (entries["expenses"] or any(entry["method"] == "cash" for entry in entries["payments"])
+                      or number(collections_input.get("cash"), 2, "cash collection", optional=True)
+                      or number(body.get("expenses"), 2, "till expenses", optional=True)
+                      or body.get("counted") not in ("", None)):
+            fail("This shift records cash collections, expenses and counts in its individual tills.")
         owner_credit = 0
         if not revision:
             pending = list(db.execute(*pending_credit_query(sid, shift_id)))
@@ -642,10 +658,20 @@ def submit_shift(db, user, shift_id, body, *, revision=False):
             amounts = [entry["amount"] for entry in entries["payments"] if entry["method"] == method]
             collections[method] = sum(amounts) if amounts else (
                 number(collections_input.get(method), 2, f"{method} collection", optional=True) or 0)
-        expenses = (sum(entry["amount"] for entry in entries["expenses"]) if entries["expenses"] else
-                    number(body.get("expenses"), 2, "till expenses", optional=True) or 0)
-        counted = number(body.get("counted"), 2, "actual cash counted")
-        expected = collections["cash"] - expenses
+        if tills:
+            collections["cash"] = sum(till["cash"] for till in tills)
+            expenses = sum(till["expenses"] for till in tills)
+            counted = sum(till["counted"] for till in tills)
+            opening_cash = sum(till["opening_cash"] for till in tills)
+            for till in tills:
+                for category in ("payments", "expenses"):
+                    entries[category].extend(till["entries"][category])
+        else:
+            expenses = (sum(entry["amount"] for entry in entries["expenses"]) if entries["expenses"] else
+                        number(body.get("expenses"), 2, "till expenses", optional=True) or 0)
+            counted = number(body.get("counted"), 2, "actual cash counted")
+            opening_cash = 0
+        expected = opening_cash + collections["cash"] - expenses
         sales = sum(item["sales"] for item in fuels.values())
         collection_total = sum(collections.values())
         payload = {
@@ -656,6 +682,8 @@ def submit_shift(db, user, shift_id, body, *, revision=False):
             "expense_note": note(body.get("expense_note", ""), "an expense note"),
             "shift_note": note(body.get("shift_note", ""), "shift notes", 1000), "entries": entries,
         }
+        if tills:
+            payload.update(tills=tills, opening_cash=opening_cash)
         if revision:
             prior_review = db.execute("SELECT * FROM reviews WHERE shift_id = ?", (shift_id,)).fetchone()
             db.execute("""INSERT INTO shift_revisions(station_id, shift_id, user_id, created_at, reason, original_json, replacement_json, original_review)
@@ -670,6 +698,16 @@ def submit_shift(db, user, shift_id, body, *, revision=False):
         if not revision:
             db.execute("DELETE FROM manager_shift_drafts WHERE shift_id = ? AND station_id = ?", (shift_id, sid))
         result = report(db, sid, shift_id)
+        if user["role"] == "manager" and tills:
+            result["tills"] = [till for till in tills if till["manager_id"] == user["id"]]
+            result["entries"] = {
+                **result["entries"],
+                "payments": [entry for entry in result["entries"]["payments"] if entry["method"] != "cash"],
+                "expenses": [],
+            }
+            for till in result["tills"]:
+                for category in ("payments", "expenses"):
+                    result["entries"][category].extend(till["entries"][category])
         if user["role"] == "manager" and owner_credit:
             result["entries"]["payments"] = [item for item in result["entries"]["payments"] if item["method"] != "credit"]
             result["collections"]["credit"] = 0
@@ -763,7 +801,7 @@ def daily_owner_report(db, sid, selected, *, in_write=False):
         for fuel in FUELS
     }
     payments = dict.fromkeys(METHODS, 0)
-    till = dict.fromkeys(("expenses", "expected", "counted", "cash_difference", "shortage", "overage"), 0)
+    till = dict.fromkeys(("opening_cash", "expenses", "expected", "counted", "cash_difference", "shortage", "overage"), 0)
     shifts = []
     nozzles = {}
     for row in rows:
@@ -772,9 +810,11 @@ def daily_owner_report(db, sid, selected, *, in_write=False):
             payments[method] += payload["collections"].get(method, 0)
         for field in ("expenses", "expected", "counted", "cash_difference"):
             till[field] += payload[field]
-        variance = payload["cash_difference"]
-        till["shortage"] += max(0, -variance)
-        till["overage"] += max(0, variance)
+        till["opening_cash"] += payload.get("opening_cash", 0)
+        for drawer in payload.get("tills") or [payload]:
+            variance = drawer["cash_difference"]
+            till["shortage"] += max(0, -variance)
+            till["overage"] += max(0, variance)
         for fuel, summary in fuels.items():
             entry = payload["fuels"][fuel]
             for field in ("litres", "sales", "delivery"):
@@ -798,6 +838,7 @@ def daily_owner_report(db, sid, selected, *, in_write=False):
         shifts.append({key: row[key] for key in fields} | {
             key: payload[key] for key in ("expenses", "expected", "counted", "cash_difference", "sales", "collection_difference", "expense_note")
         } | {"payments": {method: payload["collections"].get(method, 0) for method in METHODS},
+             "tills": payload.get("tills", []),
              "entries": payload.get("entries", {}), "shift_note": payload.get("shift_note", "")})
     sales = sum(fuel["sales"] for fuel in fuels.values())
     accounted = sum(payments.values())
@@ -1055,9 +1096,20 @@ def business_state(db, sid, *, in_write=False, results=None):
             continue
         payload = json.loads(row["report_json"])
         shift_id = row["id"]
-        for kind, field in (("Cash difference", "cash_difference"), ("Collection difference", "collection_difference")):
-            if payload[field]:
-                issue(f"{field}:{shift_id}", kind, f"Shift #{shift_id}: ₹{payload[field] / 100:,.2f}.", payload[field], shift_id)
+        if payload.get("tills"):
+            for till in payload["tills"]:
+                difference = till["cash_difference"]
+                if difference:
+                    issue(f"till_cash_difference:{shift_id}:{till['manager_id']}", "Till cash difference",
+                          f"Shift #{shift_id}, {till['manager']}: ₹{difference / 100:,.2f}.", difference, shift_id)
+        elif payload["cash_difference"]:
+            difference = payload["cash_difference"]
+            issue(f"cash_difference:{shift_id}", "Cash difference",
+                  f"Shift #{shift_id}: ₹{difference / 100:,.2f}.", difference, shift_id)
+        if payload["collection_difference"]:
+            difference = payload["collection_difference"]
+            issue(f"collection_difference:{shift_id}", "Collection difference",
+                  f"Shift #{shift_id}: ₹{difference / 100:,.2f}.", difference, shift_id)
         if shift_id not in reviewed:
             issue(f"review:{shift_id}", "Pending review", f"Shift #{shift_id} is awaiting owner review.", hashlib.sha256(row["report_json"].encode()).hexdigest(), shift_id)
         for fuel in FUELS:
@@ -1084,7 +1136,7 @@ def business_state(db, sid, *, in_write=False, results=None):
             item["transactions"].append({"date": row["business_date"], "type": "Credit sale", "amount": entry["amount"],
                                          "reference": entry["reference"], "note": entry["note"], "shift_id": shift_id})
         for method in ("upi", "card", "cash"):
-            expected = max(0, payload["counted"]) if method == "cash" else payload["collections"][method]
+            expected = max(0, payload["counted"] - payload.get("opening_cash", 0)) if method == "cash" else payload["collections"][method]
             if expected:
                 receivable(f"shift:{shift_id}", method, expected, f"Shift #{shift_id} · {row['business_date']}", row["business_date"])
     for row in repayments:
@@ -1595,6 +1647,10 @@ class Request:
             except sqlite3.IntegrityError:
                 fail("This salary, bill or bank reference already exists. Review the original record.", 409)
         if role == "manager":
+            tills = re.fullmatch(r"/shifts/([0-9]{1,18})/tills", route)
+            if tills:
+                return till_route(db, user, method, int(tills[1]), data, fail=fail, number=number,
+                                  note=note, mapping=mapping, entries_parser=shift_entries, now=now)
             draft = draft_route(db, user, method, route, data, fail=fail, note=note, now=now)
             if draft is not None:
                 return draft

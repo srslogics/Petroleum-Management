@@ -276,8 +276,14 @@ function correctionPanel(shift) {
 function revisionComparison(item) {
   const describe = report => {
     const rows = { 'Metered sales': money(report.sales), 'Total collections': money(report.collection_total),
+      ...(report.tills?.length ? {'Opening cash': money(report.opening_cash)} : {}),
       'Cash counted': money(report.counted), 'Cash difference': money(report.cash_difference), 'Till expenses': money(report.expenses),
       'Expense note': report.expense_note || '—', 'Handover note': report.shift_note || '—' };
+    for (const till of report.tills || []) {
+      const label = till.manager + ' (till ' + till.manager_id + ')';
+      rows[label + ' opening cash'] = money(till.opening_cash);
+      rows[label + ' closing cash count'] = money(till.counted);
+    }
     Object.keys(methodNames).forEach(method => { rows[methodNames[method] + ' collections'] = money(report.collections[method]); });
     report.nozzles.forEach(nozzle => { rows[nozzle.code + ' closing meter'] = volume(nozzle.closing); });
     fuelNames.forEach(fuel => {
@@ -303,7 +309,7 @@ function bindCorrectionPanel(shift, source) {
 }
 
 function fillCorrectionForm(form, shift) {
-  const put = (name, value) => { form.elements[name].value = value; };
+  const put = (name, value) => { if (form.elements[name]) form.elements[name].value = value; };
   shift.nozzles.forEach(item => put('closing_' + item.id, item.closing / 1000));
   fuelNames.forEach(fuel => {
     put('delivery_' + fuel, shift.fuels[fuel].delivery / 1000);
@@ -314,7 +320,11 @@ function fillCorrectionForm(form, shift) {
   put('expense_note', shift.expense_note || ''); put('shift_note', shift.shift_note || '');
   const entries = Object.fromEntries(Object.entries(shift.entries || {}).map(([category, rows]) => [category, rows.map(row => ({...row,
     ...(row.amount === undefined ? {} : {amount: row.amount / 100}), ...(row.quantity === undefined ? {} : {quantity: row.quantity / 1000})}))]));
-  restoreEntries(form, entries);
+  if (shift.tills?.length) {
+    entries.payments = (entries.payments || []).filter(row => row.method !== "cash");
+    delete entries.expenses;
+  }
+  restoreEntries(form, entries, shift.tills?.length ? ["upi", "card", "credit"] : undefined);
   form.dispatchEvent(new Event('change', {bubbles:true}));
 }
 
@@ -344,13 +354,13 @@ function configuredTankStatus(fuel, item, tank) {
   const warning = item.calculated > tank.capacity ? 'Above configured capacity' : item.calculated <= tank.low_level ? 'Low stock warning' : '';
   return `<p class="${warning ? 'discrepancy' : 'quiet'}">${percent}% of ${volume(tank.capacity)} capacity${warning ? ' · ' + warning : ''}</p>`;
 }
-function restoreEntries(form, entries) {
+function restoreEntries(form, entries, paymentMethods) {
   for (const [category, rows] of Object.entries(entries || {})) {
     const list = form.querySelector(`[data-entry-list="${category}"]`);
     if (!list || !Array.isArray(rows)) continue;
     list.textContent = '';
     for (const row of rows) {
-      list.insertAdjacentHTML('beforeend', entryRow(category));
+      list.insertAdjacentHTML('beforeend', entryRow(category, paymentMethods));
       const element = list.lastElementChild;
       if (role === 'owner') bindContactFields(element);
       element.querySelectorAll('[data-field]').forEach(input => {

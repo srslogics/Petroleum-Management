@@ -6,7 +6,7 @@ function entrySection(category, title, description) {
     <div data-entry-list="${category}"></div></section>`;
 }
 
-function entryRow(category) {
+function entryRow(category, paymentMethods) {
   const select = (label, field, choices) => `<label>${label}<select data-field="${field}">${choices.map(([value, text]) =>
     `<option value="${value}">${text}</option>`).join("")}</select></label>`;
   const text = (label, field, required = false) => `<label>${label}<input data-field="${field}" maxlength="150" ${required ? "required" : ""}></label>`;
@@ -15,7 +15,8 @@ function entryRow(category) {
     : category === "payments" ? "" : text(partyLabel, "party");
   return `<fieldset class="manager-entry" data-entry="${category}"><legend>${{payments:"Payment",deliveries:"Fuel delivery",expenses:"Till expense"}[category]}</legend>
     <div class="field-grid">
-      ${category === "payments" ? select("Payment method", "method", Object.entries(methodNames).filter(([key])=>role === "owner" || key !== "credit")) : ""}
+      ${category === "payments" ? select("Payment method", "method", Object.entries(methodNames)
+        .filter(([key])=> paymentMethods ? paymentMethods.includes(key) : role === "owner" || key !== "credit")) : ""}
       ${category === "deliveries" ? select("Fuel", "fuel", fuelNames.map(fuel => [fuel, fuel])) : ""}
       <label>${category === "deliveries" ? "Quantity (L)" : "Amount (₹)"}<input data-field="${category === "deliveries" ? "quantity" : "amount"}"
         type="number" inputmode="decimal" min="${category === "deliveries" ? "0.001" : "0.01"}" max="1000000000"
@@ -36,7 +37,7 @@ function collectEntries(form) {
   ));
 }
 
-function bindManagerEntries(form, active) {
+function bindManagerEntries(form, active, {paymentMethods, preview = () => updatePreview(form, active)} = {}) {
   let calculated = new Set();
   const manualTotals = new Map();
   const sync = () => {
@@ -57,7 +58,7 @@ function bindManagerEntries(form, active) {
         : manualTotals.get(name) || "";
     }
     calculated = new Set(Object.keys(sums));
-    updatePreview(form, active);
+    preview();
   };
   form.syncEntries = sync;
   form.addEventListener("click", event => {
@@ -69,7 +70,7 @@ function bindManagerEntries(form, active) {
         add.setAttribute("aria-label", "Maximum 100 entries reached");
         return;
       }
-      list.insertAdjacentHTML("beforeend", entryRow(add.dataset.addEntry));
+      list.insertAdjacentHTML("beforeend", entryRow(add.dataset.addEntry, paymentMethods));
       if (role === "owner") bindContactFields(list.lastElementChild);
       list.lastElementChild.querySelector("input").focus();
       sync();
