@@ -1,3 +1,7 @@
 gunicorn==27.0.1
 cryptography==50.0.2
 qrcode==8.2
+Pillow==13.0.0
+pypdfium2==5.15.2
+rapidocr==3.10.0
+onnxruntime==1.32.0

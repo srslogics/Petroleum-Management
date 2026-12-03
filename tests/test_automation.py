@@ -9,6 +9,8 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
+from PIL import Image, ImageDraw, ImageFont
+
 from app import create_app, fail, number, note, business_state, daily_owner_report
 from automation import Automation
 from automation_runner import run_once
@@ -171,14 +173,40 @@ class AutomationTest(unittest.TestCase):
         self.assertEqual(self.browser.request(feed['path'],data,headers=headers)[0],401)
         self.assertEqual(len(self.state()['imports']),1)
 
-    def test_documents_extract_only_suggestions_and_no_key_fails_clearly(self):
+    def test_pasted_document_extracts_only_suggestions_and_invalid_file_is_rejected(self):
         text='Supplier: Fuel Co\nInvoice: INV-1\nDate: 2026-11-23\nDue date: 2026-11-30\nGrand total: ₹12,000.50\nQuantity: 100.500\nDiesel'
         result=self.call('/automation/documents',dict(kind='delivery',text=text),role='manager')
         self.assertEqual(result['fields']['amount'],'12000.50');self.assertEqual(result['fields']['reference'],'INV-1');self.assertEqual(result['fields']['fuel'],'Diesel')
         self.assertEqual(result['fields']['due_date'],'2026-11-30');self.assertEqual(self.call('/payables')['bills'],[])
         self.call('/automation/documents',dict(kind='bill',text=text),400,role='manager')
         data='data:image/png;base64,'+base64.b64encode(b'\x89PNG\r\n\x1a\nfile').decode()
-        self.call('/automation/documents',dict(kind='bill',file_data=data),503)
+        self.call('/automation/documents',dict(kind='bill',file_data=data),422)
+
+    def test_local_photo_and_scanned_pdf_reach_review_without_openai(self):
+        state = self.call("/automation", role="manager")
+        self.assertTrue(state["ocr_available"])
+        self.assertFalse(state["ocr_external"])
+
+        with Image.new("RGB", (850, 390), "white") as document:
+            font = ImageFont.load_default(size=42)
+            ImageDraw.Draw(document).multiline_text(
+                (35, 25), "Supplier: Fuel Co\nChallan: CH-21\nQuantity: 100.50\nDiesel\nTotal: 12000.50",
+                font=font, fill="black", spacing=10,
+            )
+            for fmt, mime in (("PNG", "image/png"), ("PDF", "application/pdf")):
+                with self.subTest(format=fmt):
+                    output = io.BytesIO()
+                    document.save(output, format=fmt)
+                    data = "data:" + mime + ";base64," + base64.b64encode(output.getvalue()).decode()
+                    with patch("automation.urlopen") as provider:
+                        result = self.call("/automation/documents", {"kind": "delivery", "file_data": data}, role="manager")
+                        provider.assert_not_called()
+                    self.assertTrue(result["review_required"])
+                    self.assertEqual(result["fields"]["payee"], "Fuel Co")
+                    self.assertEqual(result["fields"]["reference"], "CH-21")
+                    self.assertEqual(result["fields"]["quantity"], "100.50")
+                    self.assertEqual(result["fields"]["fuel"], "Diesel")
+        self.assertEqual(self.call("/daily-report")["shifts"], [])
 
     def test_vision_contract_handles_refusals_bad_images_and_does_not_store_files(self):
         app=create_app(self.path,env={'OPENAI_API_KEY':'test-key'});self.browser=Browser(app)
@@ -212,7 +240,7 @@ class AutomationTest(unittest.TestCase):
         forecast=self.state()['forecasts'][0];self.assertEqual(forecast['observed_days'],3);self.assertEqual(forecast['window_days'],4);self.assertEqual(forecast['average_daily'],7500)
         summary=self.call('/automation/summary?date=2026-11-23');self.assertEqual(summary['shifts'],1);self.assertEqual(summary['sales'],196800)
         self.call('/automation/summary?date=2026-11-24',status=400)
-        self.assertEqual(self.call('/automation',role='manager').keys(),{'today','imports','ocr_available','columns'})
+        self.assertEqual(self.call('/automation',role='manager').keys(),{'today','imports','ocr_available','ocr_external','columns'})
 
     def test_owner_records_and_imports_cannot_cross_stations(self):
         self.staff();self.rule();state=self.state();draft=state['drafts'][0]
