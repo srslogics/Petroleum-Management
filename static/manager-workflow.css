@@ -45,3 +45,18 @@
   max-width: 7rem;
   padding: .35rem .45rem;
 }
+
+.manager-machine h3 {
+  margin: 0;
+  padding: .65rem 0;
+  color: var(--ink);
+}
+
+.manager-machine + .manager-machine {
+  margin-top: .75rem;
+}
+
+.manager-shift-choice {
+  grid-column: 1 / -1;
+  max-width: 24rem;
+}

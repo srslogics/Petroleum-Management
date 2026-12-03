@@ -158,11 +158,20 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await owner.getByRole('button', {name:'Open shift 1 report'}).waitFor();
   assert.match(await owner.getByRole('region', {name:'Daily fuel sales'}).textContent(), /1,968\.00/);
   // Two signed-in managers handle separate nozzles and their own cash during the same shift.
-  for (const [code, fuel] of [['P-02', 'Petrol'], ['D-02', 'Diesel']]) {
+  for (const [id, code] of [[1, 'M1-N1'], [2, 'M1-N2']]) {
+    assert.equal((await ownerContext.request.post(origin + '/api/owner/settings', {data:{rename_nozzle:{id, code}}})).status(), 200);
+  }
+  for (const [code, fuel] of [['M2-N1', 'Petrol'], ['M2-N2', 'Diesel']]) {
     assert.equal((await ownerContext.request.post(origin + '/api/owner/settings', {data:{nozzle:{code, fuel}}})).status(), 200);
   }
   await page.getByRole('button', {name:'Refresh readings', exact:true}).click();
   await page.getByText('Latest opening readings loaded.', {exact:true}).waitFor();
+  await page.getByRole('heading', {name:'M2 · Machine 2', exact:true}).waitFor();
+  const schedule = page.getByLabel('Choose your shift');
+  assert.deepEqual(await schedule.locator('option').allTextContents(), [
+    'Shift 1 · 8 am to 2 pm', 'Shift 2 · 2 pm to 8 pm', 'Shift 3 · 8 pm to 8 am',
+  ]);
+  await schedule.selectOption('3');
   const secondCredentials = {identifier:'9000000003', password:'AnotherManagerPass!'};
   assert.equal((await ownerContext.request.post(origin + '/api/owner/managers', {
     data:{name:'Ravi Kumar', phone:secondCredentials.identifier, password:secondCredentials.password},
@@ -194,11 +203,13 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   assert.equal(await page.locator('[name="opening_4"]').inputValue(), '');
   await page.getByRole('button', {name:'Open shift', exact:true}).click();
   await page.getByRole('heading', {name:'Shift entries', exact:true}).waitFor();
-  await page.getByRole('button', {name:'Add D-02 opening reading'}).waitFor();
-  assert.equal(await page.getByLabel('D-02 closing reading (L)').count(), 0);
+  await page.getByRole('button', {name:'Add M2-N2 opening reading'}).waitFor();
+  assert.equal(await page.getByLabel('M2-N2 closing reading (L)').count(), 0);
   const startedShift = await (await context.request.get(origin + '/api/manager/shift')).json();
+  assert.equal(startedShift.active.shift_slot, 3);
+  await page.getByText(/^Shift 3 · 8 pm to 8 am/).waitFor();
   assert.deepEqual(startedShift.active.nozzles.map(nozzle => nozzle.opening), [110000,210000,null,null]);
-  assert.equal(await page.getByLabel('P-01 closing reading (L)').inputValue(), '');
+  assert.equal(await page.getByLabel('M1-N1 closing reading (L)').inputValue(), '');
   assert.equal(await page.evaluate(() => Object.keys(sessionStorage).filter(k => k.startsWith('tuljai-draft:') && k.endsWith(':1')).length), 0);
   const secondTill = second.locator('#money-dialog');
   await second.getByRole('button', {name:'Open shift', exact:true}).click();
@@ -214,11 +225,11 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await openShift.getByText('Ravi Kumar', {exact:true}).waitFor();
   await openShift.getByText('Awaiting opening reading', {exact:true}).first().waitFor();
   assert.equal(await openShift.getByText('Awaiting opening reading', {exact:true}).count(), 2);
-  await page.getByRole('button', {name:'Add P-02 opening reading'}).click();
+  await page.getByRole('button', {name:'Add M2-N1 opening reading'}).click();
   await review.getByLabel('Opening reading (L)', {exact:true}).fill('700.25');
   await review.getByRole('button', {name:'Save opening reading'}).click();
   await review.waitFor({state:'hidden'});
-  await second.getByRole('button', {name:'Add D-02 opening reading'}).click();
+  await second.getByRole('button', {name:'Add M2-N2 opening reading'}).click();
   await secondTill.getByLabel('Opening reading (L)', {exact:true}).fill('800.5');
   await secondTill.getByRole('button', {name:'Save opening reading'}).click();
   await secondTill.waitFor({state:'hidden'});
@@ -235,24 +246,28 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await secondTill.waitFor({state:'hidden'});
 
   // Managers save different closing readings and collections without overwriting each other.
-  await second.getByLabel('D-02 closing reading (L)').fill('800.5');
+  await second.getByLabel('M2-N2 closing reading (L)').fill('800.5');
   await second.getByRole('button', {name:'Payments', exact:true}).click();
   await second.getByLabel('UPI collected (₹)').fill('1200');
+  await second.getByLabel('HP Pay collected (₹)').fill('170');
+  await second.getByLabel('DT Plus collected (₹)').fill('30.25');
   await second.getByRole('button', {name:'Save now', exact:true}).click();
   await second.locator('#manager-save-status').getByText(/^Saved /).waitFor();
-  await page.getByLabel('P-01 closing reading (L)').fill('120');
-  await page.getByLabel('D-01 closing reading (L)').fill('220');
-  await page.getByLabel('P-02 closing reading (L)').fill('700.25');
+  await page.getByLabel('M1-N1 closing reading (L)').fill('120');
+  await page.getByLabel('M1-N2 closing reading (L)').fill('220');
+  await page.getByLabel('M2-N1 closing reading (L)').fill('700.25');
   await page.getByRole('button', {name:'Save now', exact:true}).click();
   await page.locator('#manager-save-status').getByText(/^Saved /).waitFor();
   await page.getByRole('button', {name:'Payments', exact:true}).click();
   assert.equal(await page.getByLabel('UPI collected (₹)').inputValue(), '1200');
+  assert.equal(await page.getByLabel('HP Pay collected (₹)').inputValue(), '170');
+  assert.equal(await page.getByLabel('DT Plus collected (₹)').inputValue(), '30.25');
   await page.getByRole('button', {name:'Refresh shift'}).click();
-  assert.equal(await page.getByLabel('D-02 closing reading (L)').inputValue(), '800.5');
+  assert.equal(await page.getByLabel('M2-N2 closing reading (L)').inputValue(), '800.5');
   await second.getByRole('button', {name:'Refresh shift'}).click();
   await second.locator('#manager-save-status').getByText('Saved entries are up to date.').waitFor();
   await second.getByRole('button', {name:'Meters & stock', exact:true}).click();
-  assert.equal(await second.getByLabel('D-01 closing reading (L)').inputValue(), '220');
+  assert.equal(await second.getByLabel('M1-N2 closing reading (L)').inputValue(), '220');
 
   // Separate fields merge. Two edits to the same figure require a choice.
   await page.getByLabel('UPI collected (₹)').fill('1220');
@@ -307,13 +322,13 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   // The picker is private to each manager and keeps shared readings available for submission.
   await page.getByRole('button', {name:'Meters & stock', exact:true}).click();
   await page.getByRole('button', {name:'My nozzles', exact:true}).click();
-  await review.getByRole('checkbox', {name:'D-02 · Diesel', exact:true}).uncheck();
+  await review.getByRole('checkbox', {name:'M2-N2 · HSD (Diesel)', exact:true}).uncheck();
   await review.getByRole('button', {name:'Save my nozzles'}).click();
   await review.waitFor({state:'hidden'});
-  await page.getByLabel('D-02 closing reading (L)').waitFor({state:'hidden'});
+  await page.getByLabel('M2-N2 closing reading (L)').waitFor({state:'hidden'});
   await page.reload();
   await page.getByText('3 selected', {exact:true}).waitFor();
-  await page.getByLabel('D-02 closing reading (L)').waitFor({state:'hidden'});
+  await page.getByLabel('M2-N2 closing reading (L)').waitFor({state:'hidden'});
   const one = await (await context.request.get(origin + '/api/manager/shift')).json();
   const two = await (await secondContext.request.get(origin + '/api/manager/shift')).json();
   assert.deepEqual(one.active.my_nozzle_ids, [1, 2, 3]);
@@ -321,41 +336,56 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   const shiftLanguage = page.getByLabel('Language / भाषा', {exact:true});
   await shiftLanguage.selectOption('hi');
   await page.getByRole('button', {name:'मेरे नोज़ल', exact:true}).waitFor();
-  assert.equal(await page.getByLabel('P-01 आखिरी रीडिंग (लीटर)', {exact:true}).inputValue(), '120');
+  assert.equal(await page.getByLabel('M1-N1 आखिरी रीडिंग (लीटर)', {exact:true}).inputValue(), '120');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Hindi shift at 320px');
   await shiftLanguage.selectOption('mr');
   await page.reload();
   await page.getByRole('button', {name:'माझे नोझल', exact:true}).waitFor();
   assert.equal(await shiftLanguage.inputValue(), 'mr');
-  assert.equal(await page.getByLabel('P-01 शेवटचे रीडिंग (लिटर)', {exact:true}).inputValue(), '120');
+  assert.equal(await page.getByLabel('M1-N1 शेवटचे रीडिंग (लिटर)', {exact:true}).inputValue(), '120');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Marathi shift at 320px');
   await shiftLanguage.selectOption('en');
   await page.getByRole('button', {name:'My nozzles', exact:true}).waitFor();
   await page.getByRole('button', {name:'Review entries', exact:true}).click();
   await review.getByRole('heading', {name:'Review shift entries'}).waitFor();
-  assert.equal(await review.getByRole('rowheader', {name:'D-02', exact:true}).count(), 0);
+  assert.equal(await review.getByRole('rowheader', {name:'M2-N2', exact:true}).count(), 0);
   await review.getByRole('button', {name:'Submit shift closing'}).click();
   await page.getByRole('heading', {name:'Open a shift', exact:true}).waitFor();
   await owner.getByRole('button', {name:'Daily report', exact:true}).click();
   const table = owner.getByRole('region', {name:'Cash by till'}).getByRole('table');
   await table.getByRole('row', {name:/Asha Patil.*-₹5\.00/}).waitFor();
   await table.getByRole('row', {name:/Ravi Kumar.*₹5\.00/}).waitFor();
+  const shiftTwo = await (await ownerContext.request.get(origin + '/api/owner/shifts/2')).json();
+  assert.equal(shiftTwo.shift_slot, 3);
+  assert.deepEqual(shiftTwo.fleet_payments, {hp_pay:17000, dt_plus:3025});
+  assert.equal(shiftTwo.collection_total, 217025);
+  const secondDaily = await (await ownerContext.request.get(origin + '/api/owner/daily-report?date=' + shiftTwo.business_date)).json();
+  assert.deepEqual(secondDaily.fleet_payments, shiftTwo.fleet_payments);
+  assert.equal(secondDaily.receipts, 413825);
   const reconciliation = owner.getByRole('region', {name:'Cash counted at close'});
   await reconciliation.getByText('₹300.00', {exact:true}).waitFor();
   await reconciliation.getByText('₹0.00', {exact:true}).waitFor();
   const tillCsvEvent = owner.waitForEvent('download');
   await owner.getByRole('button', {name:'Export CSV'}).click();
   const tillCsv = await readFile(await (await tillCsvEvent).path(), 'utf8');
+  assert.ok(tillCsv.includes('"HP Pay (INR)","170"'));
+  assert.ok(tillCsv.includes('"DT Plus (INR)","30.25"'));
   assert.ok(tillCsv.includes('"2","Asha Patil","100","500","50","550","545","-5"'));
   assert.ok(tillCsv.includes('"2","Ravi Kumar","200","250","10","440","445","5"'));
   await owner.getByRole('button', {name:'Shift #2', exact:true}).click();
   await owner.getByRole('button', {name:'Correct report figures'}).click();
   await owner.getByLabel('Reason for correcting this report').fill('Recounted first till');
   await owner.getByRole('group', {name:'Asha Patil', exact:true}).getByLabel('Closing cash count (₹)').fill('550');
+  assert.equal(await owner.getByLabel('HP Pay (₹)', {exact:true}).inputValue(), '170');
+  await owner.getByLabel('HP Pay (₹)', {exact:true}).fill('180');
   await owner.getByRole('button', {name:'Save report correction'}).click();
   await owner.getByText('Correction saved. Original report retained.').waitFor();
+  const corrected = await (await ownerContext.request.get(origin + '/api/owner/shifts/2')).json();
+  assert.deepEqual(corrected.fleet_payments, {hp_pay:18000, dt_plus:3025});
+  assert.equal(corrected.collection_total, shiftTwo.collection_total + 1000);
   await owner.getByText('Correction by Rohan Deshmukh', {exact:true}).click();
   await owner.getByRole('row', {name:/Asha Patil.*closing cash count.*545.*550/}).waitFor();
+  await owner.getByRole('row', {name:/HP Pay collections.*170.*180/}).waitFor();
   assert.deepEqual(ownerErrors, []);
   assert.deepEqual(errors, []);
 });

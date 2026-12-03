@@ -48,6 +48,7 @@ function dailyFuelSales(data) {
 function showDailyReport(data) {
   selectedDate = data.date;
   const { payments, till, shifts } = data;
+  const fleet = Object.entries(fleetMethods).filter(([method]) => data.fleet_payments?.[method]);
   const tills = shifts.flatMap(shift => (shift.tills || []).map(drawer => ({...drawer, shift_id: shift.id})));
   const pending = shifts.filter(shift => !shift.reviewed_at).length;
   const hasNotes = shifts.some(shift => shift.expense_note || shift.review_note);
@@ -71,6 +72,7 @@ function showDailyReport(data) {
       <header class="section-head"><h2>Payments recorded</h2></header>
       ${reportValues([
         ["Cash", money(payments.cash)], ["UPI", money(payments.upi)], ["Card", money(payments.card)],
+        ...fleet.map(([method, label]) => [label, money(data.fleet_payments[method])]),
         ["Payments received", money(data.receipts), "total"],
         ["Credit sales", money(payments.credit)],
         ["Payments plus credit", money(data.accounted)],
@@ -113,11 +115,13 @@ function showDailyReport(data) {
   <section class="ledger-section">
     <header class="section-head"><div><h2 id="day-shifts-heading">Collections by shift</h2><p>Open a shift to review the original readings.</p></div></header>
     ${shifts.length ? reportTable("day-shifts-heading",
-      [["Shift"], ["Cash", true], ["UPI", true], ["Card", true], ["Credit", true],
+      [["Shift"], ["Cash", true], ["UPI", true], ["Card", true], ["Credit", true], ...fleet.map(([, label]) => [label, true]),
         ["Expenses", true], ["Cash difference", true], ["Review status"]],
       shifts.map(shift => [`<button id="day-shift-${shift.id}" class="text-button report-shift-link" type="button">Shift #${shift.id}</button>
+        ${shift.shift_slot ? `<small>${managerShiftLabel(shift.shift_slot)}</small>` : ""}
         <small>${safe(shift.submitter)} · ${timestamp(shift.submitted_at)}</small>`,
-        ...Object.keys(methodNames).map(method => money(shift.payments[method])), money(shift.expenses),
+        ...Object.keys(methodNames).map(method => money(shift.payments[method])),
+        ...fleet.map(([method]) => money(shift.fleet_payments?.[method] || 0)), money(shift.expenses),
         `<span class="${shift.cash_difference ? "discrepancy" : ""}">${money(shift.cash_difference)}</span>`, reviewStatus(shift)]))
       : '<p class="quiet">Shift collections will appear after submission.</p>'}
   </section>
@@ -145,6 +149,7 @@ function showDailyReport(data) {
       `Metered fuel sales: ${money(data.sales)} · ${volume(data.litres)}`,
       `Payments received: ${money(data.receipts)}`,
       `Cash: ${money(payments.cash)} · UPI: ${money(payments.upi)} · Card: ${money(payments.card)}`,
+      ...fleet.map(([method, label]) => `${label}: ${money(data.fleet_payments[method])}`),
       `Credit sales: ${money(payments.credit)}`,
       `Cash counted: ${money(till.counted)} · Cash difference: ${money(till.cash_difference)}`,
     ].join("\n") : "No shifts were submitted for this business date.",
@@ -163,6 +168,7 @@ function reportStation() {
 function dailyCsv(data) {
   const m = value => value / 100;
   const l = value => value / 1000;
+  const fleet = Object.entries(fleetMethods).filter(([method]) => data.fleet_payments?.[method]);
   const rows = [
     ["Daily station report"], ["Company", clientName], ["Station", session.station], ["Station code", session.station_code],
     ["Business date (IST)", data.date], [],
@@ -171,6 +177,7 @@ function dailyCsv(data) {
     ["Litres sold", l(data.litres)], ["Metered sales (INR)", m(data.sales)],
     ["Cash (INR)", m(data.payments.cash)], ["UPI (INR)", m(data.payments.upi)],
     ["Card (INR)", m(data.payments.card)], ["Credit sales (INR)", m(data.payments.credit)],
+    ...fleet.map(([method, label]) => [label + " (INR)", m(data.fleet_payments[method])]),
     ["Receipts excluding credit (INR)", m(data.receipts)], ["Receipts plus credit (INR)", m(data.accounted)],
     ["Receipts plus credit minus metered sales (INR)", m(data.sales_difference)],
     ["Opening cash (INR)", m(data.till.opening_cash ?? 0)],
@@ -190,11 +197,13 @@ function dailyCsv(data) {
     }), [],
     ["Shift", "Manager", "Opened (IST)", "Submitted (IST)", "Metered sales (INR)", "Cash (INR)", "UPI (INR)",
       "Card (INR)", "Credit (INR)", "Expenses (INR)", "Cash difference (INR)", "Receipts plus credit minus sales (INR)",
-      "Reviewed by", "Reviewed at (IST)", "Expense note", "Review note", "Expected cash (INR)", "Counted cash (INR)"],
+      "Reviewed by", "Reviewed at (IST)", "Expense note", "Review note", "Expected cash (INR)", "Counted cash (INR)",
+      "Scheduled shift", ...fleet.map(([, label]) => label + " (INR)")],
     ...data.shifts.map(shift => [shift.id, shift.submitter, shift.opened_at, shift.submitted_at, m(shift.sales),
       ...Object.keys(methodNames).map(method => m(shift.payments[method])),
       m(shift.expenses), m(shift.cash_difference), m(shift.collection_difference), shift.reviewer,
-      shift.reviewed_at, shift.expense_note, shift.review_note, m(shift.expected), m(shift.counted)]), [],
+      shift.reviewed_at, shift.expense_note, shift.review_note, m(shift.expected), m(shift.counted),
+      managerShiftLabel(shift.shift_slot), ...fleet.map(([method]) => m(shift.fleet_payments?.[method] || 0))]), [],
     ["Nozzle", "Fuel", "Opening (L)", "Closing (L)", "Sold (L)"],
     ...data.nozzles.map(nozzle => [nozzle.code, nozzle.fuel, l(nozzle.opening), l(nozzle.closing), l(nozzle.litres)]),
   ];

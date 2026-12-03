@@ -52,7 +52,7 @@ def draft_route(db, user, method, route, body, *, fail, note, now, in_transactio
         values, entries = data['values'], data['entries']
         opening = json.loads(shift['opening_json'])
         per_till = opening.get('per_till')
-        names = {'upi', 'card', 'shift_note', 'delivery_Petrol', 'delivery_Diesel', 'physical_Petrol', 'physical_Diesel'}
+        names = {'upi', 'card', 'hp_pay', 'dt_plus', 'shift_note', 'delivery_Petrol', 'delivery_Diesel', 'physical_Petrol', 'physical_Diesel'}
         cash_names = {'cash', 'expenses', 'counted', 'expense_note'}
         cash_names.update('cash_count_' + str(value) for value in (500, 200, 100, 50, 20, 10, 5, 2, 1, 'other'))
         if not per_till:

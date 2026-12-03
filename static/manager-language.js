@@ -289,6 +289,22 @@ Reference ·|पर्ची नंबर ·|पर्ची क्रमां�
 Manager’s shift notes|शिफ्ट के नोट|शिफ्टच्या नोंदी
 Authenticator setup QR code|लॉग इन कोड चालू करने वाला QR कोड|लॉग इनचे कोड सुरू करण्यासाठी QR कोड
 Wait for your authenticator to show a new code before signing in again.|ऐप में नया कोड दिखने पर फिर लॉग इन करें।|ॲपमध्ये नवीन कोड दिसल्यावर पुन्हा लॉग इन करा.
+Choose your shift and enter your opening cash. If the shift is already running, tap Join open shift.|अपनी शिफ्ट चुनें और शुरू के नकद पैसे भरें। शिफ्ट पहले से चल रही है तो उसमें जुड़ें।|तुमची शिफ्ट निवडा आणि सुरुवातीची रोख रक्कम भरा. शिफ्ट आधीच चालू असेल तर त्यात सामील व्हा.
+Choose your shift|अपनी शिफ्ट चुनें|तुमची शिफ्ट निवडा
+M1 · Machine 1|M1 · मशीन 1|M1 · मशीन 1
+M2 · Machine 2|M2 · मशीन 2|M2 · मशीन 2
+Other nozzles|बाकी नोज़ल|इतर नोझल
+MS (Petrol)|MS (पेट्रोल)|MS (पेट्रोल)
+HSD (Diesel)|HSD (डीज़ल)|HSD (डिझेल)
+MS (Petrol) sold|बिका MS (पेट्रोल)|विकलेले MS (पेट्रोल)
+HSD (Diesel) sold|बिका HSD (डीज़ल)|विकलेले HSD (डिझेल)
+HP Pay collected (₹)|HP Pay से मिले पैसे (₹)|HP Pay ने मिळालेले पैसे (₹)
+DT Plus collected (₹)|DT Plus से मिले पैसे (₹)|DT Plus ने मिळालेले पैसे (₹)
+HP Pay collected|HP Pay से मिले पैसे|HP Pay ने मिळालेले पैसे
+DT Plus collected|DT Plus से मिले पैसे|DT Plus ने मिळालेले पैसे
+Enter each payment total once. Enter cash in My till.|हर तरह के भुगतान की रकम एक बार भरें। नकद पैसे मेरे कैश बॉक्स में भरें।|प्रत्येक प्रकारच्या पेमेंटची रक्कम एकदाच भरा. रोख रक्कम माझा कॅश बॉक्समध्ये भरा.
+Enter the total for each way customers paid during this shift.|इस शिफ्ट में हर तरह के भुगतान की कुल रकम भरें।|या शिफ्टमधील प्रत्येक प्रकारच्या पेमेंटची एकूण रक्कम भरा.
+Total payments received|कुल मिले पैसे|मिळालेले एकूण पैसे
 `;
 
 const managerTranslations = new Map(managerPhrases.trim().split("\n").map(line => {
@@ -296,6 +312,9 @@ const managerTranslations = new Map(managerPhrases.trim().split("\n").map(line =
   return [en, {en, hi, mr}];
 }));
 const managerPatterns = [
+  [/^Shift 1 · 8 am to 2 pm(.*)$/, "शिफ्ट 1 · सुबह 8 से दोपहर 2 बजे$1", "शिफ्ट 1 · सकाळी 8 ते दुपारी 2$1"],
+  [/^Shift 2 · 2 pm to 8 pm(.*)$/, "शिफ्ट 2 · दोपहर 2 से रात 8 बजे$1", "शिफ्ट 2 · दुपारी 2 ते रात्री 8$1"],
+  [/^Shift 3 · 8 pm to 8 am(.*)$/, "शिफ्ट 3 · रात 8 से सुबह 8 बजे$1", "शिफ्ट 3 · रात्री 8 ते सकाळी 8$1"],
   [/^(.+) · (Petrol|Diesel)$/, "$1 · $2", "$1 · $2", 2],
   [/^(₹[\d,]+) × quantity$/, "$1 के नोट या सिक्के", "$1 च्या नोटा किंवा नाणी"],
   [/^Saved entries loaded · (.+)$/, "सेव की हुई जानकारी खुल गई · $1", "जतन केलेली माहिती उघडली · $1"],
