@@ -118,10 +118,16 @@ CREATE TABLE IF NOT EXISTS manager_shift_nozzles (
     nozzle_ids TEXT NOT NULL,
     PRIMARY KEY(shift_id, manager_id)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS one_open_shift ON shifts(station_id) WHERE submitted_at IS NULL;
+DROP INDEX IF EXISTS one_open_shift;
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_shared_shift ON shifts(station_id)
+    WHERE submitted_at IS NULL AND json_extract(opening_json, '$.independent') IS NULL;
 CREATE TABLE IF NOT EXISTS manager_shift_finishes (
     shift_id INTEGER NOT NULL REFERENCES shifts(id), manager_id INTEGER NOT NULL REFERENCES users(id),
     till_version INTEGER NOT NULL, PRIMARY KEY(shift_id, manager_id)
+);
+CREATE TABLE IF NOT EXISTS manager_meter_handoffs (
+    shift_id INTEGER NOT NULL REFERENCES shifts(id), nozzle_id INTEGER NOT NULL REFERENCES nozzles(id),
+    reading INTEGER NOT NULL, PRIMARY KEY(shift_id, nozzle_id)
 );
 CREATE INDEX IF NOT EXISTS submitted_shifts_by_date ON shifts(station_id, business_date, id)
     WHERE submitted_at IS NOT NULL;
@@ -311,6 +317,7 @@ def initialize(database, demo, env):
         columns = {row["name"] for row in info}
         if "email" in columns and "login_id" not in columns:
             db.execute("ALTER TABLE users RENAME COLUMN email TO login_id")
+        backfill_meter_handoffs(db)
         if db.execute("SELECT 1 FROM stations LIMIT 1").fetchone():
             if not demo and db.execute("SELECT 1 FROM users WHERE login_id IN (?, ?)",
                                      tuple(user[1] for user in DEMO_USERS)).fetchone():
@@ -424,7 +431,8 @@ def config(db, sid):
     return unpack_config(*execute_many(db, config_queries(sid)))
 
 
-OPEN_SHIFT_QUERY = "SELECT * FROM shifts WHERE station_id = ? AND submitted_at IS NULL"
+OPEN_SHIFT_QUERY = """SELECT * FROM shifts WHERE station_id = ? AND submitted_at IS NULL
+                      AND json_extract(opening_json, '$.independent') IS NULL"""
 LATEST_SHIFT_QUERY = """SELECT id, business_date, submitted_at, report_json FROM shifts
                         WHERE station_id = ? AND submitted_at IS NOT NULL ORDER BY id DESC LIMIT 1"""
 NOZZLE_OPENINGS_QUERY = """SELECT n.id, r.reading FROM nozzles n
@@ -446,6 +454,35 @@ def get_open(db, sid):
     return db.execute(OPEN_SHIFT_QUERY, (sid,)).fetchone()
 
 
+def backfill_meter_handoffs(db):
+    """Retain readings from managers who finished using the earlier shared-shift flow."""
+    rows = list(db.execute("""
+        SELECT s.id, s.opening_json, d.data_json FROM shifts s
+        JOIN manager_shift_drafts d ON d.shift_id = s.id
+        WHERE s.submitted_at IS NULL AND json_extract(s.opening_json, '$.independent') IS NULL
+          AND EXISTS (SELECT 1 FROM manager_shift_finishes f WHERE f.shift_id = s.id)
+        """))
+    for row in rows:
+        nozzles = {n["id"]: n for n in json.loads(row["opening_json"])["nozzles"]}
+        selections = {item["manager_id"]: json.loads(item["nozzle_ids"]) for item in db.execute(
+            "SELECT manager_id, nozzle_ids FROM manager_shift_nozzles WHERE shift_id = ?", (row["id"],))}
+        versions = {item["manager_id"]: item["till_version"] for item in db.execute(
+            "SELECT manager_id, till_version FROM manager_shift_finishes WHERE shift_id = ?", (row["id"],))}
+        complete, busy = set(), set()
+        for till in load_tills(db, row["id"]):
+            nozzles_for_till = selections.get(till["manager_id"], nozzles)
+            (complete if till["closed_at"] and versions.get(till["manager_id"]) == till["version"] else busy).update(nozzles_for_till)
+        values = json.loads(row["data_json"])["values"]
+        for nozzle_id in (complete - busy) & nozzles.keys():
+            try:
+                reading = number(values.get(f"closing_{nozzle_id}"), 3, "closing reading")
+            except RequestError:
+                continue
+            if nozzles[nozzle_id]["opening"] is not None and reading >= nozzles[nozzle_id]["opening"]:
+                db.execute("INSERT INTO manager_meter_handoffs VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+                           (row["id"], nozzle_id, reading))
+
+
 def shift_identity(row):
     return {key: row[key] for key in ("id", "business_date", "opened_at")}
 
@@ -463,13 +500,64 @@ def open_shift_public(row):
     return {"shift_slot": shift_slot(row["opened_at"]), **shift_identity(row), **json.loads(row["opening_json"])}
 
 
-def manager_state(db, sid, *, in_write=False):
+def manager_active_shift(db, sid, manager_id):
+    return db.execute("""SELECT s.* FROM shifts s
+        LEFT JOIN shift_tills t ON t.shift_id = s.id AND t.manager_id = ?
+        LEFT JOIN manager_shift_finishes f ON f.shift_id = s.id AND f.manager_id = t.manager_id
+            AND f.till_version = t.version
+        WHERE s.station_id = ? AND s.submitted_at IS NULL AND f.manager_id IS NULL
+          AND (t.manager_id IS NOT NULL OR
+               (s.opened_by = ? AND NOT COALESCE(json_extract(s.opening_json, '$.per_till'), 0)))
+        ORDER BY s.id DESC LIMIT 1""", (manager_id, sid, manager_id)).fetchone()
+
+
+def personal_meter_state(db, sid):
+    readings = {row["nozzle_id"]: row["reading"] for row in db.execute("""
+        WITH readings AS (
+            SELECT s.id, h.nozzle_id, h.reading, 0 AS submitted
+            FROM manager_meter_handoffs h JOIN shifts s ON s.id = h.shift_id WHERE s.station_id = ?
+            UNION ALL
+            SELECT s.id, json_extract(n.value, '$.id'), json_extract(n.value, '$.closing'), 1
+            FROM shifts s, json_each(s.report_json, '$.nozzles') n
+            WHERE s.station_id = ? AND s.submitted_at IS NOT NULL
+        ), ranked AS (
+            SELECT nozzle_id, reading, ROW_NUMBER() OVER (PARTITION BY nozzle_id ORDER BY id DESC, submitted DESC) AS rank
+            FROM readings
+        )
+        SELECT nozzle_id, reading FROM ranked WHERE rank = 1
+        """, (sid, sid))}
+    busy = {row["nozzle_id"] for row in db.execute("""
+        SELECT DISTINCT n.value AS nozzle_id
+        FROM shifts s JOIN shift_tills t ON t.shift_id = s.id
+        LEFT JOIN manager_shift_finishes f ON f.shift_id = s.id AND f.manager_id = t.manager_id
+            AND f.till_version = t.version
+        LEFT JOIN manager_shift_nozzles p ON p.shift_id = s.id AND p.manager_id = t.manager_id
+        JOIN json_each(COALESCE(p.nozzle_ids, (
+            SELECT json_group_array(json_extract(j.value, '$.id')) FROM json_each(s.opening_json, '$.nozzles') j))) n
+        WHERE s.station_id = ? AND s.submitted_at IS NULL AND f.manager_id IS NULL
+        """, (sid,))}
+    legacy = get_open(db, sid)
+    if legacy:
+        handed_off = {row["nozzle_id"] for row in db.execute(
+            "SELECT nozzle_id FROM manager_meter_handoffs WHERE shift_id = ?", (legacy["id"],))}
+        busy.update(nozzle["id"] for nozzle in json.loads(legacy["opening_json"])["nozzles"]
+                    if nozzle["id"] not in handed_off)
+    return readings, busy
+
+
+def manager_state(db, sid, *, in_write=False, manager_id=None):
+    if manager_id is not None and not in_write:
+        with transaction(db):
+            return manager_state(db, sid, in_write=True, manager_id=manager_id)
     setup_queries = [*config_queries(sid), (LATEST_SHIFT_QUERY, (sid,)), (NOZZLE_OPENINGS_QUERY, (sid,)),
                      (MANAGER_OPENINGS_QUERY, (sid,))]
     if in_write:
-        active = get_open(db, sid)
+        active = get_open(db, sid) if manager_id is None else manager_active_shift(db, sid, manager_id)
         if active:
-            return {"active": open_shift_public(active)}
+            result = open_shift_public(active)
+            if manager_id is not None:
+                result["draft"] = unpack_draft(db.execute(*draft_query(sid, active["id"])).fetchone())
+            return {"active": result}
         fuels, nozzles, latest, owner_openings, manager_openings = [list(rows) for rows in execute_many(db, setup_queries)]
     else:
         active, fuels, nozzles, latest, owner_openings, manager_openings, draft = read_snapshot(
@@ -479,6 +567,9 @@ def manager_state(db, sid, *, in_write=False):
     current = unpack_config(fuels, nozzles)
     last = None
     readings = previous_closings(latest[0] if latest else None)
+    busy = set()
+    if manager_id is not None:
+        readings, busy = personal_meter_state(db, sid)
     preset = {row["id"]: row["reading"] for row in owner_openings}
     shared = {row["id"]: row for row in manager_openings}
     if latest:
@@ -486,10 +577,12 @@ def manager_state(db, sid, *, in_write=False):
         last = {key: row[key] for key in ("id", "business_date", "submitted_at")}
     for nozzle in current["nozzles"]:
         ident = nozzle["id"]
+        if ident in busy:
+            nozzle["in_use"] = True
         nozzle["opening"] = readings.get(ident, preset.get(ident))
         if ident not in readings and ident in preset:
             nozzle["opening_source"] = "owner"
-        elif nozzle["opening"] is None and ident in shared:
+        elif manager_id is None and nozzle["opening"] is None and ident in shared:
             saved = shared[ident]
             nozzle.update(opening=saved["reading"], opening_source="manager",
                           opening_saved_by=saved["manager"])
@@ -540,10 +633,14 @@ def start_shift(db, user, body):
     opening_cash = number(body["opening_cash"], 2, "opening cash") if "opening_cash" in body else None
     allow_pending = body.get("allow_pending_openings") is True and opening_cash is not None
     selected_slot = body.get("shift_slot")
+    independent = body.get("independent") is True
     if selected_slot is not None and (type(selected_slot) is not int or selected_slot not in (1, 2, 3)):
         fail("Choose Shift 1, Shift 2 or Shift 3.")
     with transaction(db, immediate=True):
-        state = manager_state(db, sid, in_write=True)
+        if not independent and db.execute("""SELECT 1 FROM shifts WHERE station_id = ? AND submitted_at IS NULL
+                AND json_extract(opening_json, '$.independent') = 1 LIMIT 1""", (sid,)).fetchone():
+            fail("Reload the Manager app to start your own shift.", 409)
+        state = manager_state(db, sid, in_write=True, manager_id=user["id"] if independent else None)
         if state["active"]:
             fail("A shift is already open. Reload to resume it.", 409)
         setup = state["setup"]
@@ -551,30 +648,47 @@ def start_shift(db, user, body):
             fail("Configure at least one nozzle before opening a shift.", 409)
         if any(setup["fuels"][fuel]["rate"] <= 0 for fuel in FUELS):
             fail("Ask the owner to set both fuel rates before opening a shift.", 409)
-        if "opening_changes" in body:
+        if independent:
+            selected = shift_nozzle_selection(setup["nozzles"], body.get("nozzle_ids"), required=True)
+            if opening_cash is None:
+                fail("Enter opening cash.")
+            setup["nozzles"] = [nozzle for nozzle in setup["nozzles"] if nozzle["id"] in selected]
+            if any(nozzle.get("in_use") for nozzle in setup["nozzles"]):
+                fail("A selected nozzle is in use. Refresh readings and choose an available nozzle.", 409)
+            changes = mapping(body.get("opening_changes", {}), "opening readings",
+                              [str(nozzle_id) for nozzle_id in selected])
+            manual = mapping(manual, "opening readings", [str(nozzle_id) for nozzle_id in selected]) | {
+                key: mapping(change, "opening reading").get("reading") for key, change in changes.items()
+            }
+        elif "opening_changes" in body:
             apply_manager_opening_readings(db, user, state, body)
         for nozzle in setup["nozzles"]:
             nozzle["carried"] = nozzle["opening"] is not None and not nozzle.get("opening_source")
+            if independent and nozzle["opening"] is not None and str(nozzle["id"]) in manual:
+                if number(manual[str(nozzle["id"])], 3, "opening reading") != nozzle["opening"]:
+                    fail("A nozzle opening changed. Refresh readings before starting.", 409)
             if nozzle["opening"] is None:
                 value = manual.get(str(nozzle["id"]))
-                nozzle["opening"] = number(value, 3, f'{nozzle["code"]} opening reading', optional=allow_pending)
+                nozzle["opening"] = number(value, 3, f'{nozzle["code"]} opening reading', optional=allow_pending and not independent)
         selected = None
         if "nozzle_ids" in body:
             selected = shift_nozzle_selection(setup["nozzles"], body["nozzle_ids"], required=True)
             if any(nozzle["opening"] is None for nozzle in setup["nozzles"] if nozzle["id"] in selected):
                 fail("Enter the opening readings for the nozzles you selected.")
         opened = now()
-        db.execute("""INSERT INTO shifts(station_id, business_date, opened_at, opened_by, opening_json)
-                      VALUES (?, ?, ?, ?, ?)""",
+        added = db.execute("""INSERT INTO shifts(station_id, business_date, opened_at, opened_by, opening_json)
+                      VALUES (?, ?, ?, ?, ?) RETURNING *""",
                    (sid, opened[:10], opened, user["id"], json.dumps({
                        "nozzles": setup["nozzles"],
                        "rates": {fuel: setup["fuels"][fuel]["rate"] for fuel in FUELS},
                        "per_till": opening_cash is not None,
                        "shift_slot": selected_slot or shift_slot(opened),
-                   })))
-        db.execute("""DELETE FROM manager_opening_readings
-                      WHERE nozzle_id IN (SELECT id FROM nozzles WHERE station_id = ?)""", (sid,))
-        shift = open_shift_public(get_open(db, sid))
+                       **({"independent": True, "manager_id": user["id"]} if independent else {}),
+                   }))).fetchone()
+        if not independent:
+            db.execute("""DELETE FROM manager_opening_readings
+                          WHERE nozzle_id IN (SELECT id FROM nozzles WHERE station_id = ?)""", (sid,))
+        shift = open_shift_public(added)
         if opening_cash is not None:
             add_till(db, shift["id"], user["id"], opening_cash, opened)
         if selected is not None:
@@ -603,6 +717,12 @@ def join_shift(db, user, shift_id, body):
         row = get_open(db, user["station_id"])
         if not row or row["id"] != shift_id:
             fail("The station shift changed. Refresh before joining.", 409)
+        current = manager_active_shift(db, user["station_id"], user["id"])
+        if current and current["id"] != shift_id:
+            fail("Finish your current shift before joining another one.", 409)
+        if db.execute("SELECT 1 FROM manager_shift_finishes WHERE shift_id = ? AND manager_id = ?",
+                      (shift_id, user["id"])).fetchone():
+            fail("This shift has already been handed over.", 409)
         shift = open_shift_public(row)
         if not shift.get("per_till"):
             fail("This shift uses a single cash count. Refresh to continue.", 409)
@@ -632,10 +752,13 @@ def join_shift(db, user, shift_id, body):
 
 def save_manager_shift_nozzles(db, user, shift_id, body):
     with transaction(db, immediate=True):
-        shift = get_open(db, user["station_id"])
+        shift = manager_active_shift(db, user["station_id"], user["id"]) or get_open(db, user["station_id"])
         if not shift or shift["id"] != shift_id:
             fail("Refresh the Manager app to select nozzles for the current shift.", 409)
-        selected = shift_nozzle_selection(json.loads(shift["opening_json"])["nozzles"], body.get("nozzle_ids"))
+        opening = json.loads(shift["opening_json"])
+        selected = shift_nozzle_selection(opening["nozzles"], body.get("nozzle_ids"))
+        if opening.get("independent") and set(selected) != {nozzle["id"] for nozzle in opening["nozzles"]}:
+            fail("Finish this shift before starting work on a different set of nozzles.", 409)
         save_shift_selection(db, shift_id, user["id"], selected)
         return {"my_nozzle_ids": selected}
 
@@ -649,6 +772,8 @@ def active_opening_readings(db, user, method, shift_id, body):
         if shift["submitted_at"]:
             fail("This shift has already been submitted.", 409)
         opening = json.loads(shift["opening_json"])
+        if opening.get("independent") and opening["manager_id"] != user["id"]:
+            fail("Shift not found.", 404)
         if method == "POST":
             by_id = {str(nozzle["id"]): nozzle for nozzle in opening["nozzles"]}
             readings = mapping(body.get("readings"), "opening readings", by_id)
@@ -723,7 +848,7 @@ def shift_entries(body, payment_limit=100):
 
 
 def pending_credit_query(sid, shift_id=None):
-    sql = """SELECT c.id, c.party, c.amount, c.reference, c.note FROM shift_owner_credits c
+    sql = """SELECT c.id, c.shift_id, c.party, c.amount, c.reference, c.note FROM shift_owner_credits c
              JOIN shifts s ON s.id = c.shift_id WHERE c.station_id = ? AND s.station_id = ?
              AND s.submitted_at IS NULL AND c.voided_at IS NULL"""
     if shift_id is not None:
@@ -740,8 +865,9 @@ def save_shift_credit(db, user, body, credit_id=None):
     if action not in (("record",) if credit_id is None else ("edit", "void")):
         fail("Choose a valid credit action.")
     with transaction(db, immediate=True):
-        active = get_open(db, sid)
-        if not active or active["id"] != shift_id:
+        active = db.execute("SELECT id FROM shifts WHERE station_id = ? AND id = ? AND submitted_at IS NULL",
+                            (sid, shift_id)).fetchone()
+        if not active:
             fail("The shift has closed or changed. Refresh Money before recording credit.", 409)
         existing = list(db.execute(*pending_credit_query(sid, shift_id)))
         if credit_id is not None and not any(row["id"] == credit_id for row in existing):
@@ -779,6 +905,11 @@ def submit_shift(db, user, shift_id, body, *, revision=False, from_draft=False, 
         if row["submitted_at"] and not revision:
             fail("This shift has already been submitted.", 409)
         draft = json.loads(row["opening_json"])
+        if draft.get("independent") and not revision:
+            if user["role"] != "owner":
+                fail("The owner reconciles this shift.", 403)
+            if not db.execute("SELECT 1 FROM manager_shift_finishes WHERE shift_id = ?", (shift_id,)).fetchone():
+                fail("This manager is still working.", 409)
         if from_draft:
             if not draft.get("per_till"):
                 fail("This shift uses the manager’s closing form.", 409)
@@ -955,7 +1086,13 @@ def manager_finish_shift(db, user, shift_id, body):
             fail("Shift not found.", 404)
         if row["submitted_at"]:
             return {"closed": True}
+        opening = json.loads(row["opening_json"])
+        independent = opening.get("independent")
+        if independent and opening["manager_id"] != manager_id:
+            fail("Shift not found.", 404)
         if action == "resume":
+            if independent or db.execute("SELECT 1 FROM manager_meter_handoffs WHERE shift_id = ?", (shift_id,)).fetchone():
+                fail("This shift has been handed over for reconciliation.", 409)
             db.execute("DELETE FROM manager_shift_finishes WHERE shift_id = ? AND manager_id = ?", (shift_id, manager_id))
             return {"closed": False}
         if action != "finish" or not open_shift_public(row).get("per_till"):
@@ -970,18 +1107,40 @@ def manager_finish_shift(db, user, shift_id, body):
         selection = db.execute("SELECT nozzle_ids FROM manager_shift_nozzles WHERE shift_id = ? AND manager_id = ?",
                                (shift_id, manager_id)).fetchone()
         values = (saved["data"] or {}).get("values", {})
+        if independent:
+            shift_entries(saved["data"] or {})
+            for method in ("upi", "card", *FLEET_METHODS):
+                number(values.get(method), 2, f"{method.replace('_', ' ')} collection", optional=True)
+            for fuel in FUELS:
+                number(values.get("delivery_" + fuel), 3, f"{fuel} delivery", optional=True)
+                number(values.get("physical_" + fuel), 3, f"{fuel} physical stock", optional=True)
         selected = set(json.loads(selection["nozzle_ids"])) if selection else None
-        for nozzle in open_shift_public(row)["nozzles"]:
+        unfinished_elsewhere = set()
+        if not independent and body.get("personal") is True:
+            selections = {item["manager_id"]: json.loads(item["nozzle_ids"]) for item in db.execute(
+                "SELECT manager_id, nozzle_ids FROM manager_shift_nozzles WHERE shift_id = ?", (shift_id,))}
+            finished = {item["manager_id"]: item["till_version"] for item in db.execute(
+                "SELECT manager_id, till_version FROM manager_shift_finishes WHERE shift_id = ?", (shift_id,))}
+            for other in tills:
+                if other["manager_id"] != manager_id and finished.get(other["manager_id"]) != other["version"]:
+                    unfinished_elsewhere.update(selections.get(other["manager_id"], [n["id"] for n in opening["nozzles"]]))
+        for nozzle in opening["nozzles"]:
             if selected is not None and nozzle["id"] not in selected:
                 continue
             label = f'{nozzle["code"]} closing reading'
             closing = number(values.get(f'closing_{nozzle["id"]}'), 3, label)
             if nozzle["opening"] is None or closing < nozzle["opening"]:
                 fail(f"Check the opening and closing readings for {nozzle['code']}.")
+            if independent or (body.get("personal") is True and nozzle["id"] not in unfinished_elsewhere):
+                db.execute("""INSERT INTO manager_meter_handoffs VALUES (?, ?, ?)
+                    ON CONFLICT(shift_id, nozzle_id) DO UPDATE SET reading = excluded.reading""",
+                           (shift_id, nozzle["id"], closing))
         db.execute("""INSERT INTO manager_shift_finishes VALUES (?, ?, ?)
                       ON CONFLICT(shift_id, manager_id) DO UPDATE SET till_version = excluded.till_version""",
                    (shift_id, manager_id, till["version"]))
         versions = {"draft_version": saved["version"], "till_revision": till_revision(tills)}
+    if independent or body.get("personal") is True:
+        return {"closed": True}
     try:
         submit_shift(db, user, shift_id, versions, from_draft=True, after_handoff=True)
     except RequestError:
@@ -1266,10 +1425,14 @@ def shift_meter_readings(db, user, method, shift_id, body):
         if openings:
             db.execute("UPDATE shifts SET opening_json = ? WHERE id = ?", (json.dumps(opening), shift_id))
         readings = mapping(body.get("closings"), "closing readings", by_id)
+        handed_off = {row["nozzle_id"]: row["reading"] for row in db.execute(
+            "SELECT nozzle_id, reading FROM manager_meter_handoffs WHERE shift_id = ?", (shift_id,))}
         for key, value in readings.items():
             nozzle = by_id[key]
             field = f"closing_{key}"
             reading = number(value, 3, f'{nozzle["code"]} closing reading', optional=True)
+            if nozzle["id"] in handed_off and reading != handed_off[nozzle["id"]]:
+                fail(f'{nozzle["code"]} was handed over to the next shift.', 409)
             if reading is None:
                 data["values"].pop(field, None)
             elif nozzle["opening"] is None:
@@ -1391,6 +1554,7 @@ def business_state(db, sid, *, in_write=False, results=None):
     stock = {row["fuel"]: row["opening_stock"] for row in fuels}
     reviewed = {row["shift_id"] for row in reviews}
     active = None
+    active_shifts = []
     unallocated = 0
     unallocated_shifts = []
 
@@ -1411,6 +1575,7 @@ def business_state(db, sid, *, in_write=False, results=None):
     for row in shifts:
         if not row["submitted_at"]:
             active = active_shift_summary(row)
+            active_shifts.append({key: active[key] for key in ("id", "opener", "business_date")})
             if active["overdue"]:
                 issue(f"overdue:{row['id']}", "Overdue shift", f"Shift #{row['id']} has been open for {active['hours']:.1f} hours.", row["opened_at"], row["id"])
             continue
@@ -1509,7 +1674,8 @@ def business_state(db, sid, *, in_write=False, results=None):
     for item in exceptions:
         ack = acknowledged.get(item["key"])
         item["acknowledgement"] = ack if ack and ack["signature"] == item["signature"] else None
-    return {"active": active, "customers": sorted(customers.values(), key=lambda item: item["name"].casefold()),
+    return {"active": active, "active_shifts": active_shifts,
+            "customers": sorted(customers.values(), key=lambda item: item["name"].casefold()),
             "unallocated_credit": unallocated, "unallocated_shifts": unallocated_shifts, "settlements": settlements, "bank_records": bank_history,
             "repayments": repayment_history, "tanks": {row["fuel"]: dict(row) for row in tanks},
             "stock": stock, "exceptions": exceptions, "corrections": [dict(row) for row in corrections],
@@ -1519,9 +1685,11 @@ def business_state(db, sid, *, in_write=False, results=None):
 def operations_state(db, sid):
     shifts, tills, tanks, corrections, fuels, petrol, diesel = read_snapshot(db, [
         ("""SELECT s.*, u.name AS opener FROM shifts s JOIN users u ON u.id = s.opened_by
-            WHERE s.station_id = ? AND s.submitted_at IS NULL""", (sid,)),
-        ("""SELECT u.name AS manager, t.closed_at FROM shift_tills t
+            WHERE s.station_id = ? AND s.submitted_at IS NULL ORDER BY s.id""", (sid,)),
+        ("""SELECT t.shift_id, u.name AS manager, t.closed_at, f.manager_id IS NOT NULL AS finished FROM shift_tills t
             JOIN shifts s ON s.id = t.shift_id JOIN users u ON u.id = t.manager_id
+            LEFT JOIN manager_shift_finishes f ON f.shift_id = t.shift_id AND f.manager_id = t.manager_id
+                AND f.till_version = t.version
             WHERE s.station_id = ? AND s.submitted_at IS NULL ORDER BY t.manager_id""", (sid,)),
         ("SELECT * FROM tanks WHERE station_id = ?", (sid,)),
         ("SELECT * FROM corrections WHERE station_id = ? ORDER BY id DESC", (sid,)),
@@ -1531,10 +1699,12 @@ def operations_state(db, sid):
     opening = {row["fuel"]: row["opening_stock"] for row in fuels}
     stock = {fuel: opening.get(fuel, 0) + rows[0]["delivery"] - rows[0]["sold"]
              for fuel, rows in zip(FUELS, (petrol, diesel))}
-    active = active_shift_summary(shifts[0]) if shifts else None
-    if active and active.get("per_till"):
-        active["till_status"] = [{"manager": till["manager"], "closed": till["closed_at"] is not None} for till in tills]
-    return {"active": active,
+    by_shift = defaultdict(list)
+    for till in tills:
+        by_shift[till["shift_id"]].append({"manager": till["manager"], "closed": till["closed_at"] is not None,
+                                         "finished": bool(till["finished"])})
+    pending = [active_shift_summary(row) | {"till_status": by_shift[row["id"]]} for row in shifts]
+    return {"active": pending[0] if pending else None, "pending_shifts": pending,
             "tanks": {row["fuel"]: dict(row) for row in tanks}, "stock": stock,
             "corrections": list(map(dict, corrections))}
 
@@ -1923,7 +2093,8 @@ class Request:
                 result = user
             elif role == "manager" and route == "/shift":
                 if method == "GET":
-                    result = manager_state(db, sid) | {"session": user}
+                    personal = parse_qs(self.environ.get("QUERY_STRING", "")).get("mode") == ["personal"]
+                    result = manager_state(db, sid, manager_id=user["id"] if personal else None) | {"session": user}
                     if result["active"]:
                         selection = db.execute("SELECT nozzle_ids FROM manager_shift_nozzles WHERE shift_id = ? AND manager_id = ?",
                                                (result["active"]["id"], user["id"])).fetchone()
@@ -2065,7 +2236,7 @@ class Request:
                 sid = user["station_id"]
                 *rows, pending = read_snapshot(db, [*business_queries(sid), pending_credit_query(sid)])
                 state = business_state(db, sid, results=rows)
-                keys = ("active", "customers", "unallocated_credit", "unallocated_shifts", "settlements", "bank_records", "repayments",
+                keys = ("active", "active_shifts", "customers", "unallocated_credit", "unallocated_shifts", "settlements", "bank_records", "repayments",
                         "market_receivables", "market_receipts", "today")
                 return {key: state[key] for key in keys} | {"pending_credits": list(map(dict, pending))}
             contacts = contacts_route(db, user["station_id"], method, route, data, fail=fail, required_note=required_note)

@@ -151,7 +151,8 @@ function moneyDialog(title, body, drawer=false) {
 function bindMoneyForm(id,route,extra={},message='Saved successfully.') {
   const view=document.getElementById('main-content').dataset.view;
   bindForm(id,async form=>{
-    await api(route,{...fields(form),...extra});
+    const values = fields(form);
+    await api(route,{...values,...(typeof extra === "function" ? extra(values) : extra)});
     await openBusiness(view);
     showBusinessNotice(message);
     document.getElementById('money-tab-'+moneyView[moneyTabKey(view)])?.focus({preventScroll:true});
@@ -161,10 +162,10 @@ function pendingCreditSummary(data) {
   if (!data.pending_credits.length) return '';
   const total = data.pending_credits.reduce((sum, item) => sum + item.amount, 0);
   return `<details class="card pending-shift-credit">
-    <summary><strong>Pending shift credit</strong><span>Shift #${data.active.id} · ${money(total)}</span></summary>
-    <p class="money-form-hint">These sales appear in the report and customer balances when the manager submits this shift.</p>
+    <summary><strong>Pending shift credit</strong><span>${money(total)}</span></summary>
+    <p class="money-form-hint">These sales appear in the report and customer balances when the shift is reconciled.</p>
     <ul class="pending-credit-list">${data.pending_credits.map(item => `<li>
-      <span><strong>${safe(item.party)}</strong><small>${safe(item.reference)}</small></span>
+      <span><strong>${safe(item.party)}</strong><small>${safe(item.reference)} · Shift #${item.shift_id}</small></span>
       <button id="pending-credit-${item.id}" class="secondary" type="button" aria-label="Edit credit for ${safe(item.party)}, reference ${safe(item.reference)}">${money(item.amount)} · Edit</button>
     </li>`).join('')}</ul></details>`;
 }
@@ -186,10 +187,16 @@ function openShiftCredit(data, item = null, name = '') {
     listen('credit-opening-balance', () => openMarketForm(data, name, 'opening'));
     return;
   }
-  const shiftId = data.active.id;
+  const shifts = data.active_shifts;
+  const shift = item ? shifts.find(shift => shift.id === item.shift_id) : data.active;
+  const shiftId = shift.id;
+  const chooseShift = !item && shifts.length > 1;
   const route = '/shift-credit' + (item ? '/' + item.id : '');
   moneyDialog(item ? 'Edit pending credit' : 'Record customer credit', `<form id="shift-credit-form" class="money-form">
-    <div class="money-source"><span>Shift #${shiftId}</span><strong>${businessDay(data.active.business_date)}</strong></div>
+    ${chooseShift ? `<label>Shift<select name="shift_id" required>
+      <option value="">Choose a shift</option>
+      ${shifts.map(shift => `<option value="${shift.id}">#${shift.id} · ${safe(shift.opener)} · ${businessDay(shift.business_date)}</option>`).join("")}
+    </select></label>` : `<div class="money-source"><span>Shift #${shiftId}</span><strong>${businessDay(shift.business_date)}</strong></div>`}
     ${contactNameField('Customer / account name', 'party', item?.party || name, {knownNames: data.customers.map(customer => customer.name)})}
     ${numberField('Credit amount (₹)', 'amount', {required:true, min:0.01, value:item ? (item.amount / 100).toFixed(2) : undefined})}
     <label>Sale reference<input name="reference" value="${safe(item?.reference)}" placeholder="Receipt or invoice number" required maxlength="150"></label>
@@ -198,7 +205,9 @@ function openShiftCredit(data, item = null, name = '') {
     ${errorbox}<button class="primary">Save credit</button>
     ${item ? '<button id="void-pending-credit" class="secondary" type="button">Remove pending credit</button>' : ''}
   </form>`);
-  bindMoneyForm('shift-credit-form', route, {shift_id:shiftId, action:item ? 'edit' : 'record'}, 'Credit saved for this shift.');
+  bindMoneyForm('shift-credit-form', route, values => ({
+    shift_id: chooseShift ? Number(values.shift_id) : shiftId, action: item ? 'edit' : 'record',
+  }), 'Credit saved for this shift.');
   if (item) listen('void-pending-credit', () => {
     moneyDialog('Remove pending credit?', `<form id="void-credit-form" class="money-form"><p>${safe(item.party)} · ${money(item.amount)} · ${safe(item.reference)}</p>${errorbox}<button class="primary">Remove credit</button></form>`);
     bindMoneyForm('void-credit-form', route, {shift_id:shiftId, action:'void'}, 'Pending credit removed.');

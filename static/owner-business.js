@@ -61,12 +61,15 @@ function downloadCustomerStatement(customer, today) {
 }
 
 function currentShiftCard(active) {
-  return `<section class="card card-flow" aria-labelledby="current-shift-heading">
+  const suffix = active?.independent ? "-" + active.id : "";
+  const ready = active?.till_status?.some(till => till.finished);
+  return `<section class="card card-flow" aria-labelledby="current-shift-heading${suffix}">
     <header class="section-head">
-      <div><h2 id="current-shift-heading">Current open shift</h2>
+      <div><h2 id="current-shift-heading${suffix}">${active?.independent ?
+        (ready ? "Ready to reconcile" : "Manager shift in progress") : "Current open shift"}</h2>
         ${active ? `<p>Shift #${active.id} · Opened by ${safe(active.opener)}</p>` : ''}
       </div>
-      <button id="refresh-operations" class="secondary" type="button">Refresh status</button>
+      ${suffix ? "" : '<button id="refresh-operations" class="secondary" type="button">Refresh status</button>'}
     </header>
     ${active ? `<dl class="shift-facts">
       <div><dt>Status</dt><dd>${moneyBadge(active.overdue ? 'Overdue' : 'Open', active.overdue ? 'warning' : 'positive')}${active.overdue ? '<small>Open for 12 hours or more</small>' : ''}</dd></div>
@@ -84,8 +87,8 @@ function currentShiftCard(active) {
       <dl class="key-values">${active.till_status.map(till => `<div><dt>${safe(till.manager)}</dt>
         <dd>${moneyBadge(till.closed ? "Closed" : "Open", till.closed ? "neutral" : "positive")}</dd></div>`).join("")}</dl></div>` : ""}
     <div class="workspace-actions">
-      <button id="record-shift-meters" type="button" class="secondary">Enter closing meter readings</button>
-      ${active.per_till ? '<button id="close-station-shift" type="button" class="primary">Review and close shift</button>' : ""}
+      ${active.independent && ready ? "" : `<button id="record-shift-meters${suffix}" type="button" class="secondary">Enter closing meter readings</button>`}
+      ${active.per_till && (!active.independent || ready) ? `<button id="close-station-shift${suffix}" type="button" class="primary">${active.independent ? "Reconcile shift" : "Review and close shift"}</button>` : ""}
     </div>`
       : '<p class="inline-empty">No shift is currently open.</p>'}
   </section>`;
@@ -148,8 +151,10 @@ async function reviewStationClosing(active, button) {
 }
 
 function showOperations(data) {
+  const shifts = data.pending_shifts;
   shell(`${heading('', 'Operations', 'Monitor the current shift, set stock alerts and follow up on corrections.')}
-    ${currentShiftCard(data.active)}
+    ${shifts.length && shifts.every(shift => shift.independent) ? '<button id="refresh-operations" class="secondary" type="button">Refresh status</button>' : ""}
+    ${shifts.length ? shifts.map(currentShiftCard).join("") : currentShiftCard(null)}
     <section class="card card-flow">
       <header class="section-head"><div><h2>Tank capacities and low stock thresholds</h2><p>Set a combined usable capacity and low stock threshold for each fuel.</p></div></header>
       <div class="fuel-grid tank-grid">${fuelNames.map(fuel => `<form class="business-form tank-form" id="tank-${fuel}">
@@ -169,8 +174,13 @@ function showOperations(data) {
       </details>`).join('')}</div>` : '<p class="inline-empty">No correction requests.</p>'}
     </section>`, 'operations');
   listen('refresh-operations', () => openBusiness('operations'));
-  if (data.active) listen('record-shift-meters', event => openShiftMeterReadings(data.active, event.currentTarget));
-  if (data.active?.per_till) listen('close-station-shift', event => reviewStationClosing(data.active, event.currentTarget));
+  for (const shift of shifts) {
+    const suffix = shift.independent ? "-" + shift.id : "";
+    const meters = 'record-shift-meters' + suffix;
+    const close = 'close-station-shift' + suffix;
+    if (document.getElementById(meters)) listen(meters, event => openShiftMeterReadings(shift, event.currentTarget));
+    if (document.getElementById(close)) listen(close, event => reviewStationClosing(shift, event.currentTarget));
+  }
   fuelNames.forEach(fuel => saveBusinessForm('tank-' + fuel, '/tanks', {fuel}, 'operations'));
   data.corrections.forEach(item => {
     listen('correction-shift-' + item.id, () => openShiftReport(item.shift_id, 'operations'));

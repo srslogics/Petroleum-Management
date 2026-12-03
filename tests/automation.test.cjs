@@ -69,7 +69,7 @@ with Image.new("RGB", (800, 320), "white") as receipt:
   await managerTools.locator('summary').click();
   await manager.getByRole('button', {name:'Save now', exact:true}).click();
   await manager.locator('#manager-save-status').getByText(/^Saved /).waitFor();
-  const active=await (await context.request.get(origin+'/api/manager/shift')).json();assert.equal(active.active.id,2);const draft=await (await context.request.get(origin+'/api/manager/shifts/2/draft')).json();assert.equal(draft.data.entries.expenses[0].amount,'50.00');
+  const active=await (await context.request.get(origin+'/api/manager/shift?mode=personal')).json();assert.equal(active.active.id,2);const draft=await (await context.request.get(origin+'/api/manager/shifts/2/draft')).json();assert.equal(draft.data.entries.expenses[0].amount,'50.00');
   await page.getByRole('button',{name:'Disable',exact:true}).click();const revoked=await context.request.post(endpoint,{headers:{Authorization:'Bearer '+token},data:{rows:[{date:shiftDate,nozzle:'P-01',reading:125}]}});assert.equal(revoked.status(),401);
   assert.deepEqual(errors,[]);
 });

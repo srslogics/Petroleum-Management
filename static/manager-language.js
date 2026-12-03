@@ -347,6 +347,8 @@ Leave this blank if you paid nothing from the till.|कैश बॉक्स �
 Expense details (optional)|खर्च की जानकारी (ज़रूरी नहीं)|खर्चाची माहिती (ऐच्छिक)
 Count the cash|नकद पैसे गिनें|रोख पैसे मोजा
 Count all the cash in your till, including the cash you started with.|कैश बॉक्स के सारे पैसे गिनें। शुरू के पैसे भी गिनें।|कॅश बॉक्समधले सर्व पैसे मोजा. सुरुवातीचे पैसेही मोजा.
+Your shift is closed. Choose your next shift.|आपकी शिफ्ट बंद हो गई। अब अगली शिफ्ट चुनें।|तुमची शिफ्ट बंद झाली. आता पुढची शिफ्ट निवडा.
+In use|इस्तेमाल में है|वापरात आहे
 `;
 
 const managerTranslations = new Map(managerPhrases.trim().split("\n").map(line => {
