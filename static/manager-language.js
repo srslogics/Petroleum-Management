@@ -291,8 +291,6 @@ Authenticator setup QR code|लॉग इन कोड चालू करने
 Wait for your authenticator to show a new code before signing in again.|ऐप में नया कोड दिखने पर फिर लॉग इन करें।|ॲपमध्ये नवीन कोड दिसल्यावर पुन्हा लॉग इन करा.
 Choose your shift and enter your opening cash. If the shift is already running, tap Join open shift.|अपनी शिफ्ट चुनें और शुरू के नकद पैसे भरें। शिफ्ट पहले से चल रही है तो उसमें जुड़ें।|तुमची शिफ्ट निवडा आणि सुरुवातीची रोख रक्कम भरा. शिफ्ट आधीच चालू असेल तर त्यात सामील व्हा.
 Choose your shift|अपनी शिफ्ट चुनें|तुमची शिफ्ट निवडा
-M1 · Machine 1|M1 · मशीन 1|M1 · मशीन 1
-M2 · Machine 2|M2 · मशीन 2|M2 · मशीन 2
 Other nozzles|बाकी नोज़ल|इतर नोझल
 MS (Petrol)|MS (पेट्रोल)|MS (पेट्रोल)
 HSD (Diesel)|HSD (डीज़ल)|HSD (डिझेल)
@@ -312,6 +310,7 @@ const managerTranslations = new Map(managerPhrases.trim().split("\n").map(line =
   return [en, {en, hi, mr}];
 }));
 const managerPatterns = [
+  [/^M(\d+) · Machine \1$/, "M$1 · मशीन $1", "M$1 · मशीन $1"],
   [/^Shift 1 · 8 am to 2 pm(.*)$/, "शिफ्ट 1 · सुबह 8 से दोपहर 2 बजे$1", "शिफ्ट 1 · सकाळी 8 ते दुपारी 2$1"],
   [/^Shift 2 · 2 pm to 8 pm(.*)$/, "शिफ्ट 2 · दोपहर 2 से रात 8 बजे$1", "शिफ्ट 2 · दुपारी 2 ते रात्री 8$1"],
   [/^Shift 3 · 8 pm to 8 am(.*)$/, "शिफ्ट 3 · रात 8 से सुबह 8 बजे$1", "शिफ्ट 3 · रात्री 8 ते सकाळी 8$1"],

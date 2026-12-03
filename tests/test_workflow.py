@@ -515,13 +515,21 @@ class WorkflowTest(unittest.TestCase):
         self.expect(400, settings, {"rename_nozzle": {"id": 1, "code": "  "}})
         self.expect(409, settings, {"rename_nozzle": {"id": 1, "code": "d-01"}})
         self.expect(404, settings, {"rename_nozzle": {"id": 999, "code": "Pump 1"}})
+        self.expect(404, "/api/manager/settings", {"machine": {"name": "M3"}})
+        self.expect(200, settings, {"machine": {"name": " M3 "}})
+        self.expect(409, settings, {"machine": {"name": "m3"}})
+        self.expect(200, settings, {"machine": {"name": "M4"}})
+        machines = {m["name"]: m["id"] for m in self.expect(200, settings)["setup"]["machines"]}
+        self.expect(400, settings, {"nozzle": {"code": "Reject me", "fuel": "Petrol", "machine_id": 999}})
         self.expect(200, settings, {"nozzle_openings": {"1": "100.125"}})
-        self.expect(200, settings, {"rename_nozzle": {"id": 1, "code": " Petrol 1 "}})
+        self.expect(200, settings, {"rename_nozzle": {"id": 1, "code": " Petrol 1 ", "machine_id": machines["M3"]}})
         first = self.expect(200, "/api/manager/shift", {"openings": {"2": 200}})
         self.assertEqual((first["nozzles"][0]["id"], first["nozzles"][0]["code"], first["nozzles"][0]["opening"]),
                          (1, "Petrol 1", 100125))
-        self.expect(200, settings, {"rename_nozzle": {"id": 1, "code": "Main Petrol"}})
-        self.assertEqual(self.expect(200, "/api/manager/shift")["active"]["nozzles"][0]["code"], "Petrol 1")
+        self.assertEqual(first["nozzles"][0]["machine_name"], "M3")
+        self.expect(200, settings, {"rename_nozzle": {"id": 1, "code": "Main Petrol", "machine_id": machines["M4"]}})
+        active = self.expect(200, "/api/manager/shift")["active"]["nozzles"][0]
+        self.assertEqual((active["code"], active["machine_name"]), ("Petrol 1", "M3"))
         self.expect(200, f"/api/manager/shifts/{first['id']}/submit",
                     {"closings": {"1": "110.125", "2": 210}, "collections": {}, "counted": 0})
         report = self.expect(200, f"/api/owner/shifts/{first['id']}")
@@ -529,6 +537,7 @@ class WorkflowTest(unittest.TestCase):
         next_shift = self.expect(200, "/api/manager/shift", {})
         self.assertEqual((next_shift["nozzles"][0]["id"], next_shift["nozzles"][0]["code"], next_shift["nozzles"][0]["opening"]),
                          (1, "Main Petrol", 110125))
+        self.assertEqual(next_shift["nozzles"][0]["machine_name"], "M4")
 
     def test_daily_report_payment_reconciliation_and_stock_carry_forward(self):
         self.login()

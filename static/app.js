@@ -948,9 +948,24 @@ function openOpeningStock(setup) {
   });
 }
 
+function nozzleMachineField(machines, nozzle) {
+  const selected = nozzle?.machine_id;
+  return `<label>Machine<select name="machine_id" aria-label="Machine">
+    ${nozzle && selected === undefined ? '<option value="legacy">From nozzle name</option>' : ""}
+    <option value="">No machine</option>
+    ${machines.map(machine =>
+      `<option value="${machine.id}" ${machine.id === selected ? "selected" : ""}>${safe(machine.name)}</option>`).join("")}
+  </select></label>`;
+}
+
+function nozzleMachineDetails(form) {
+  const {machine_id, ...details} = fields(form);
+  return machine_id === "legacy" ? details : {...details, machine_id: machine_id ? Number(machine_id) : null};
+}
+
 function showSettings({setup, can_edit_opening_stock: canEditStock, shift_open: shiftOpen}, confirmation = "") {
   const canEditMeters = setup.nozzles.some(nozzle => !nozzle.opening_locked);
-  shell(`${heading("", "Station settings", "Manage selling rates, tank stock and nozzle meters.")}
+  shell(`${heading("", "Station settings", "Manage selling rates, tank stock, machines and nozzle meters.")}
     ${confirmation ? `<div class="success" role="status">${safe(confirmation)}</div>` : ""}
     <div class="control-columns">
     <section class="card card-flow"><header class="section-head"><div><h2>Selling rates</h2><p>Rate changes apply when the manager opens a shift.</p></div></header>
@@ -967,13 +982,19 @@ function showSettings({setup, can_edit_opening_stock: canEditStock, shift_open: 
         ${openingStockFields(setup, !canEditStock)}
       </div>${canEditStock ? errorbox + '<button class="primary">Save opening stock</button>' : ""}</form>
     </section>
-    <section class="card card-flow full-width-card"><header class="section-head"><div><h2>Nozzles</h2><p>Start a nozzle name with M1 or M2 to put it under that machine in the Manager app. For example, M1-N1 or M2-N2.</p></div></header>
+    <section class="card card-flow full-width-card"><header class="section-head"><div><h2>Machines</h2><p>Add each machine, then choose its nozzles below.</p></div></header>
+      ${setup.machines.length ? `<ul class="station-machine-list">${setup.machines.map(machine => `<li>${safe(machine.name)}</li>`).join("")}</ul>` : ""}
+      <form id="machine" class="business-form"><label>Machine name<input name="name" maxlength="40" required placeholder="M3"></label>
+        ${errorbox}<button class="primary">Add machine</button></form>
+    </section>
+    <section class="card card-flow full-width-card"><header class="section-head"><div><h2>Nozzles</h2><p>Choose a machine when you add or edit a nozzle. Managers will see it under that machine.</p></div></header>
       ${setup.nozzles.length ? `<form id="nozzle-openings" class="business-form">
         <h3>Nozzle meter readings</h3>
         <p class="quiet">${shiftOpen ? "For closing readings on the open shift, use Operations." : "Enter the full meter reading for each new nozzle. After its first shift, the last submitted closing reading carries forward."}</p>
         <div class="nozzle-list">${setup.nozzles.map(nozzle => `<div class="nozzle-row">
           <div><strong id="nozzle-code-${nozzle.id}">${safe(nozzle.code)}</strong> ${fuelTag(nozzle.fuel)}
-            <button id="rename-nozzle-${nozzle.id}" class="text-button" type="button" aria-label="Edit name for ${safe(nozzle.code)}">Edit name</button>
+            <button id="rename-nozzle-${nozzle.id}" class="text-button" type="button" aria-label="Edit nozzle ${safe(nozzle.code)}">Edit nozzle</button>
+            <small id="nozzle-machine-${nozzle.id}">${safe(nozzle.machine_name || "")}</small>
           </div>
           ${nozzle.opening_locked && nozzle.opening === null ? '<span class="quiet">Available after this shift</span>'
             : numberField(nozzle.code + " " + nozzle.opening_label + " (L)", String(nozzle.id), {
@@ -985,7 +1006,8 @@ function showSettings({setup, can_edit_opening_stock: canEditStock, shift_open: 
       </form>` : ""}
       <form id="nozzle" class="business-form record-actions"><div class="field-grid">
         <label>Nozzle code<input name="code" maxlength="20" required placeholder="P-02"></label>
-        <label>Fuel<select name="fuel">${fuelNames.map(fuel => `<option>${fuel}</option>`).join("")}</select></label>
+        <label>Fuel<select name="fuel" aria-label="Fuel">${fuelNames.map(fuel => `<option>${fuel}</option>`).join("")}</select></label>
+        ${nozzleMachineField(setup.machines)}
       </div>${errorbox}<button class="primary">Add nozzle</button></form>
     </section></div>`, "settings");
   const save = (id, field, feedback, read = fields) => bindForm(id, async form => {
@@ -994,9 +1016,10 @@ function showSettings({setup, can_edit_opening_stock: canEditStock, shift_open: 
     showSettings(dashboard, feedback);
   });
   save("rates", "rates", "Selling rates saved.");
-  save("nozzle", "nozzle", "Nozzle added.");
+  save("machine", "machine", "Machine added.");
+  save("nozzle", "nozzle", "Nozzle added.", nozzleMachineDetails);
   for (const nozzle of setup.nozzles) {
-    listen("rename-nozzle-" + nozzle.id, event => openNozzleName(nozzle, event.currentTarget));
+    listen("rename-nozzle-" + nozzle.id, event => openNozzleName(nozzle, event.currentTarget, setup.machines));
   }
   if (canEditStock) save("stock", "opening_stock", "Opening stock saved.");
   else document.querySelector("#stock").addEventListener("submit", event => event.preventDefault());
@@ -1008,22 +1031,24 @@ function showSettings({setup, can_edit_opening_stock: canEditStock, shift_open: 
   }
 }
 
-function openNozzleName(nozzle, button) {
-  const dialog = moneyDialog("Edit nozzle name", `<form id="rename-nozzle-form" class="money-form">
+function openNozzleName(nozzle, button, machines) {
+  const dialog = moneyDialog("Edit nozzle", `<form id="rename-nozzle-form" class="money-form">
     <label>Nozzle name<input name="code" value="${safe(nozzle.code)}" maxlength="20" required></label>
-    <p class="money-form-hint">The next shift uses this name.</p>
-    ${errorbox}<button class="primary">Save name</button>
+    ${nozzleMachineField(machines, nozzle)}
+    <p class="money-form-hint">The name and machine apply from the next shift.</p>
+    ${errorbox}<button class="primary">Save nozzle</button>
   </form>`);
   bindForm("rename-nozzle-form", async form => {
-    const setup = await api("/settings", {rename_nozzle: {id: nozzle.id, code: form.elements.code.value}});
+    const setup = await api("/settings", {rename_nozzle: {id: nozzle.id, ...nozzleMachineDetails(form)}});
     if (!button.isConnected) return;
-    nozzle.code = setup.nozzles.find(row => row.id === nozzle.id).code;
+    Object.assign(nozzle, setup.nozzles.find(row => row.id === nozzle.id));
     document.getElementById("nozzle-code-" + nozzle.id).textContent = nozzle.code;
-    button.setAttribute("aria-label", "Edit name for " + nozzle.code);
+    document.getElementById("nozzle-machine-" + nozzle.id).textContent = nozzle.machine_name || "";
+    button.setAttribute("aria-label", "Edit nozzle " + nozzle.code);
     const input = document.getElementById("nozzle-openings").elements.namedItem(String(nozzle.id));
     if (input) input.labels[0].replaceChildren(nozzle.code + " " + nozzle.opening_label + " (L)", input);
     if (form.isConnected) dialog.close();
-    showBusinessNotice("Nozzle name saved.");
+    showBusinessNotice("Nozzle saved.");
   });
 }
 
