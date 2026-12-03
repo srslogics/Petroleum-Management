@@ -25,6 +25,14 @@ async function interceptPost(page, path, response) {
 
 const restoreFetch = page => page.evaluate(() => window.restoreFetch?.());
 
+const shiftChoice = (page, slot) => page.locator(`input[name="shift_slot"][value="${slot}"]`);
+const shiftTimes = ['Shift 1 · 8 am to 2 pm', 'Shift 2 · 2 pm to 8 pm', 'Shift 3 · 8 pm to 8 am'];
+
+async function resumeShift(page) {
+  await page.locator('#setup-to-nozzles').click();
+  await page.locator('#close-shift').waitFor();
+}
+
 const legacySteps = ['meters', 'collections', 'stock', 'deliveries', 'expenses', 'notes', 'review'];
 const tillSteps = ['meters', 'collections', 'stock', 'deliveries', 'till', 'notes', 'review'];
 
@@ -64,7 +72,14 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
     data:{openings:{1:'100',2:'200'}},
   })).status(), 200);
   await page.reload();
-  await page.getByRole('heading',{name:'Shift entries',exact:true}).waitFor();
+  for (const name of shiftTimes) await page.getByRole('radio', {name, exact:true}).waitFor();
+  assert.equal(await page.getByRole('radio', {checked:true}).count(), 1);
+  assert.equal(await page.locator('input[name="shift_slot"]:disabled').count(), 2);
+  assert.ok(!await page.getByRole('heading', {name:'Closing readings'}).isVisible());
+  await page.getByRole('button', {name:'Resume shift', exact:true}).click();
+  await page.getByRole('button', {name:'Choose your shift', exact:true}).click();
+  await page.getByRole('heading', {name:'Choose your shift', exact:true}).waitFor();
+  await resumeShift(page);
   assert.equal(await page.getByLabel('Credit (₹)',{exact:true}).count(),0);assert.equal(await page.getByLabel('Customer / account',{exact:true}).count(),0);
   await managerPage(page, 'review');await page.getByRole('button',{name:'Review entries',exact:true}).click();assert.equal(await page.getByLabel('P-01 closing reading (L)').evaluate(el=>el===document.activeElement),true);
   await page.getByLabel('P-01 closing reading (L)').fill('110');await page.getByLabel('D-01 closing reading (L)').fill('210');await managerPage(page, 'stock');await page.getByLabel('Petrol left in tank (litres)').fill('8000');
@@ -74,12 +89,12 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await managerPage(page, 'deliveries');await page.getByText('Add supplier or delivery slip details (optional)',{exact:true}).click();let section=page.locator('[data-entry-list="deliveries"]').locator('..');await section.getByRole('button',{name:'Add tanker delivery',exact:true}).click();await section.getByLabel('Quantity (L)',{exact:true}).fill('100');await section.getByLabel('Supplier / tanker',{exact:true}).fill('Fuel Supplier');await section.getByLabel('Invoice / challan number',{exact:true}).fill('CH-1');
   await managerPage(page, 'expenses');await page.getByText('Individual expenses (optional)',{exact:true}).click();section=page.locator('[data-entry-list="expenses"]').locator('..');await section.getByRole('button',{name:'Add entry',exact:true}).click();await section.getByLabel('Amount (₹)',{exact:true}).fill('50');await section.getByLabel('Paid to',{exact:true}).fill('Cleaner');await section.getByLabel('Expense description',{exact:true}).fill('Cleaning');await managerPage(page, 'notes');await page.getByLabel('Shift note (optional)',{exact:true}).fill('Check hose');
   await managerTool(page, 'Save now');await page.locator('#manager-save-status').getByText(/^Saved /).waitFor();
-  page.on('dialog',d=>d.accept());await page.reload();await page.getByRole('heading',{name:'Shift entries',exact:true}).waitFor();assert.equal(await page.getByLabel('P-01 closing reading (L)').inputValue(),'110');await managerPage(page, 'expenses');assert.equal(await page.getByLabel('Expense description',{exact:true}).inputValue(),'Cleaning');await managerPage(page, 'notes');assert.equal(await page.getByLabel('Shift note (optional)',{exact:true}).inputValue(),'Check hose');
+  page.on('dialog',d=>d.accept());await page.reload();await resumeShift(page);assert.equal(await page.getByLabel('P-01 closing reading (L)').inputValue(),'110');await managerPage(page, 'expenses');assert.equal(await page.getByLabel('Expense description',{exact:true}).inputValue(),'Cleaning');await managerPage(page, 'notes');assert.equal(await page.getByLabel('Shift note (optional)',{exact:true}).inputValue(),'Check hose');
   // Offline edits survive a same-tab refresh/navigation, and reconnect saves them.
   await interceptPost(page, '/api/manager/shifts/1/draft');await page.getByLabel('Shift note (optional)',{exact:true}).fill('Offline note');await managerTool(page, 'Save now');await page.locator('#manager-save-status').getByText(/Saved only on this screen/).waitFor();await restoreFetch(page);await managerTool(page, 'Save now');await page.locator('#manager-save-status').getByText(/^Saved /).waitFor();
-  await interceptPost(page, '/api/manager/shifts/1/draft');await page.getByLabel('Shift note (optional)',{exact:true}).fill('Local unsaved note');await managerTool(page, 'Save now');await page.locator('#manager-save-status').getByText(/Saved only on this screen/).waitFor();await page.reload();await page.getByRole('heading',{name:'Shift entries',exact:true}).waitFor();await managerPage(page, 'notes');assert.equal(await page.getByLabel('Shift note (optional)',{exact:true}).inputValue(),'Local unsaved note');await restoreFetch(page);await managerTool(page, 'Save now');await page.locator('#manager-save-status').getByText(/^Saved /).waitFor();
+  await interceptPost(page, '/api/manager/shifts/1/draft');await page.getByLabel('Shift note (optional)',{exact:true}).fill('Local unsaved note');await managerTool(page, 'Save now');await page.locator('#manager-save-status').getByText(/Saved only on this screen/).waitFor();await page.reload();await resumeShift(page);await managerPage(page, 'notes');assert.equal(await page.getByLabel('Shift note (optional)',{exact:true}).inputValue(),'Local unsaved note');await restoreFetch(page);await managerTool(page, 'Save now');await page.locator('#manager-save-status').getByText(/^Saved /).waitFor();
   // A second editor is detected before stale data is submitted.
-  const other=await context.newPage();other.on('dialog',d=>d.accept());await other.goto(origin+'/manager');await other.getByRole('heading',{name:'Shift entries',exact:true}).waitFor();
+  const other=await context.newPage();other.on('dialog',d=>d.accept());await other.goto(origin+'/manager');await resumeShift(other);
   await page.getByLabel('Shift note (optional)',{exact:true}).fill('First tab note');await managerTool(page, 'Save now');await page.locator('#manager-save-status').getByText(/^Saved /).waitFor();
   await managerPage(other, 'notes');await other.getByLabel('Shift note (optional)',{exact:true}).fill('Second tab note');await managerTool(other, 'Save now');await other.locator('#manager-save-status').getByText(/Someone else changed these entries/).waitFor();await other.getByRole('button',{name:'Load saved entries',exact:true}).click();await other.getByRole('dialog').getByRole('button',{name:'Load saved entries',exact:true}).click();await other.locator('#money-dialog').waitFor({state:'hidden'});await managerPage(other, 'notes');assert.equal(await other.getByLabel('Shift note (optional)',{exact:true}).inputValue(),'First tab note');await other.close();
   const capture=process.env.SCREENSHOT_DIR;if(capture)await mkdir(capture,{recursive:true});
@@ -201,11 +216,12 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await page.reload();
   await page.getByRole('heading', {name:'Choose your shift', exact:true}).waitFor();
   assert.ok(!await page.getByRole('heading', {name:'Opening readings', exact:true}).isVisible());
-  const schedule = page.getByLabel('Choose your shift');
-  assert.deepEqual(await schedule.locator('option').allTextContents(), [
-    'Shift 1 · 8 am to 2 pm', 'Shift 2 · 2 pm to 8 pm', 'Shift 3 · 8 pm to 8 am',
-  ]);
-  await schedule.selectOption('3');
+  for (const name of shiftTimes) {
+    const choice = page.getByRole('radio', {name, exact:true});
+    await choice.waitFor();
+    assert.ok(await choice.isEnabled());
+  }
+  await shiftChoice(page, '3').check();
   const secondCredentials = {identifier:'9000000003', password:'AnotherManagerPass!'};
   assert.equal((await ownerContext.request.post(origin + '/api/owner/managers', {
     data:{name:'Ravi Kumar', phone:secondCredentials.identifier, password:secondCredentials.password},
@@ -271,7 +287,7 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   assert.equal(oldTill.status(), 200, await oldTill.text());
   await second.reload();
   await second.getByText('The station shift is already open.', {exact:false}).waitFor();
-  assert.equal(await second.getByLabel('Choose your shift', {exact:true}).inputValue(), '3');
+  assert.ok(await shiftChoice(second, '3').isChecked());
   await second.getByRole('button', {name:'Choose nozzles', exact:true}).click();
   await language.selectOption('hi');
   await second.getByRole('heading', {name:'अपनी मशीन और नोज़ल चुनें', exact:true}).waitFor();
@@ -382,6 +398,7 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await secondTill.locator('.form-error').getByText(/./).waitFor();
   await restoreFetch(second);
   await second.reload();
+  await resumeShift(second);
   await second.getByRole('button', {name:'My till', exact:true}).click();
   await secondTill.getByText('Unsaved entries restored from this tab.', {exact:true}).waitFor();
   await secondTill.getByRole('button', {name:'Next', exact:true}).click();
@@ -403,6 +420,7 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await page.getByLabel('M2-N2 closing reading (L)').waitFor({state:'hidden'});
   assert.equal(await page.getByRole('heading', {name:'High-flow pump', exact:true}).count(), 0);
   await page.reload();
+  await resumeShift(page);
   await page.getByText('3 selected', {exact:true}).waitFor();
   await page.getByLabel('M2-N2 closing reading (L)').waitFor({state:'hidden'});
   const one = await (await context.request.get(origin + '/api/manager/shift')).json();
@@ -416,6 +434,8 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Hindi shift at 320px');
   await shiftLanguage.selectOption('mr');
   await page.reload();
+  await page.getByRole('radio', {name:'शिफ्ट 3 · रात्री 8 ते सकाळी 8', exact:true}).waitFor();
+  await resumeShift(page);
   await page.getByRole('button', {name:'माझे नोझल', exact:true}).waitFor();
   assert.equal(await shiftLanguage.inputValue(), 'mr');
   assert.equal(await page.getByLabel('M1-N1 शेवटचे रीडिंग (लिटर)', {exact:true}).inputValue(), '120');
@@ -435,7 +455,7 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await page.getByRole('heading', {name:'Open a shift', exact:true}).waitFor();
   await page.reload();
   await page.getByRole('heading', {name:'Open a shift', exact:true}).waitFor();
-  await page.getByLabel('Choose your shift', {exact:true}).selectOption('2');
+  await shiftChoice(page, '2').check();
   assert.equal((await (await context.request.get(origin + '/api/manager/shift')).json()).active.id, 2);
   await openShift.getByRole('button', {name:'Review and close shift'}).click();
   const closingReview = owner.getByRole('dialog', {name:'Review station shift'});
@@ -451,7 +471,7 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await closingReview.getByRole('button', {name:'Close station shift', exact:true}).click();
   await owner.getByText('Station shift closed. It is now in the Daily report.').waitFor();
   await page.getByRole('heading', {name:'Open a shift', exact:true}).waitFor();
-  assert.equal(await page.getByLabel('Choose your shift', {exact:true}).inputValue(), '2');
+  assert.ok(await shiftChoice(page, '2').isChecked());
   await owner.getByRole('button', {name:'Daily report', exact:true}).click();
   const secondShiftPanel = owner.locator('#daily-shift-2');
   const secondShiftSummary = secondShiftPanel.locator('summary').first();
@@ -518,7 +538,7 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   // An entries page that was left open should return to shift choice when the owner closes it.
   const next = await (await context.request.post(origin + '/api/manager/shift', {data:{openings:{}}})).json();
   await page.reload();
-  await page.getByRole('heading', {name:'Shift entries', exact:true}).waitFor();
+  await resumeShift(page);
   const statusPath = origin + '/api/manager/shifts/' + next.id + '/status';
   assert.deepEqual(await (await context.request.get(statusPath)).json(), {submitted:false, finished:false});
   const closings = Object.fromEntries(next.nozzles.map(nozzle => [nozzle.id, String(nozzle.opening / 1000)]));
@@ -532,7 +552,7 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await page.getByText('The previous shift has already been submitted.', {exact:true}).waitFor();
 
   async function openPersonalShift(tab, machine, nozzle, slot) {
-    await tab.getByLabel('Choose your shift', {exact:true}).selectOption(slot);
+    await shiftChoice(tab, slot).check();
     await tab.getByRole('button', {name:'Choose nozzles', exact:true}).click();
     await tab.locator('[data-setup-step="2"]').getByText(machine, {exact:true}).click();
     await tab.getByRole('checkbox', {name:nozzle, exact:true}).check();
@@ -558,7 +578,7 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await page.getByRole('button', {name:'Review my work', exact:true}).click();
   const staleTab = await context.newPage();
   await staleTab.goto(origin + '/manager');
-  await staleTab.getByRole('heading', {name:'Shift entries', exact:true}).waitFor();
+  await resumeShift(staleTab);
   await review.getByRole('button', {name:'Finish my work', exact:true}).click();
   await page.getByRole('heading', {name:'Choose your shift', exact:true}).waitFor();
   await staleTab.evaluate(() => window.dispatchEvent(new Event('focus')));

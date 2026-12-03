@@ -1,6 +1,7 @@
 .opening-reading-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
 .manager-entry-pages { max-width: 52rem; }
 .manager-entry-pages .page-heading { margin-bottom: 1rem; }
+#manager-choose-shift { margin-bottom: 1rem; }
 .manager-step-progress { margin-bottom: .5rem; color: var(--muted); font-size: var(--text-small); }
 .manager-page-actions { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: .75rem; }
 .manager-panel { margin: 0; }
@@ -46,9 +47,20 @@
   overflow-wrap: anywhere;
 }
 
+.manager-shift-choices { display: grid; gap: .5rem; max-width: 26rem; }
 .manager-shift-choice {
-  max-width: 24rem;
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  padding: .75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
 }
+.manager-shift-choice:has(input:checked) { border-color: var(--accent); }
+.manager-shift-choice:has(input:disabled) { cursor: default; }
+.manager-shift-choice input { width: 1.125rem; min-height: 0; height: 1.125rem; margin: 0; flex: none; accent-color: var(--accent); }
+.manager-shift-choice small { display: block; color: var(--muted); }
 
 .manager-shift-setup { max-width: 56rem; }
 .manager-setup-machines { display: grid; gap: .65rem; }

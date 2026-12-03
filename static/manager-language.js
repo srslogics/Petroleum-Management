@@ -291,6 +291,9 @@ Authenticator setup QR code|लॉग इन कोड चालू करने
 Wait for your authenticator to show a new code before signing in again.|ऐप में नया कोड दिखने पर फिर लॉग इन करें।|ॲपमध्ये नवीन कोड दिसल्यावर पुन्हा लॉग इन करा.
 Choose your shift and enter your opening cash. If the shift is already running, tap Join open shift.|अपनी शिफ्ट चुनें और शुरू के नकद पैसे भरें। शिफ्ट पहले से चल रही है तो उसमें जुड़ें।|तुमची शिफ्ट निवडा आणि सुरुवातीची रोख रक्कम भरा. शिफ्ट आधीच चालू असेल तर त्यात सामील व्हा.
 Choose your shift|अपनी शिफ्ट चुनें|तुमची शिफ्ट निवडा
+Resume shift|शिफ्ट जारी रखें|शिफ्ट पुढे सुरू ठेवा
+In progress|चालू है|चालू आहे
+Finish your current shift before starting another.|दूसरी शिफ्ट शुरू करने से पहले यह शिफ्ट पूरी करें।|दुसरी शिफ्ट सुरू करण्याआधी ही शिफ्ट पूर्ण करा.
 Other nozzles|बाकी नोज़ल|इतर नोझल
 MS (Petrol)|MS (पेट्रोल)|MS (पेट्रोल)
 HSD (Diesel)|HSD (डीज़ल)|HSD (डिझेल)

@@ -224,6 +224,7 @@ function showManagerEntry(active) {
 
   shell(`<div class="manager-entry-pages">
     ${heading((managerShiftLabel(active.shift_slot) || "Shift #" + active.id) + " · " + businessDay(active.business_date), "Shift entries")}
+    <button id="manager-choose-shift" type="button" class="secondary">Choose your shift</button>
     <form id="close-shift" class="manager-entry-form" novalidate>
       <p id="manager-step-progress" class="manager-step-progress"></p>
     <section id="manager-panel-meters" class="card card-flow manager-panel"><header class="section-head"><div><h2>Closing readings</h2><p>Enter the meter reading for each nozzle when you finish selling fuel.</p></div>${active.independent ? "" : '<button id="manager-choose-nozzles" type="button" class="secondary">My nozzles</button>'}</header>
@@ -537,6 +538,11 @@ function bindShiftDraft(form, active) {
   form.addEventListener("input", edited);
   form.addEventListener("change", edited);
   listen("manager-save-now", save);
+  listen("manager-choose-shift", async () => {
+    await save();
+    if (dirty || conflict || !form.isConnected) return;
+    await showHome();
+  });
   listen("manager-next-after-submission", chooseNext);
   listen("manager-refresh-shift", async () => {
     if (await checkSubmission()) return;
