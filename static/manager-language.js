@@ -328,6 +328,8 @@ The owner can complete any missing readings in Operations.|मालिक ब�
 Check shift status|शिफ्ट की स्थिति देखें|शिफ्टची स्थिती पाहा
 Return to entries|जानकारी पर लौटें|माहितीवर परत जा
 Shift closed. You can choose the next shift.|शिफ्ट बंद हो गई। अब अगली शिफ्ट चुन सकते हैं।|शिफ्ट बंद झाली. आता पुढची शिफ्ट निवडू शकता.
+Check any unsaved figures before choosing the next shift.|अगली शिफ्ट चुनने से पहले वे नंबर जाँचें जो सेव नहीं हुए।|पुढची शिफ्ट निवडण्याआधी जतन न केलेले आकडे तपासा.
+Your work is finished. You can choose your next shift.|आपका काम पूरा हो गया। अब अगली शिफ्ट चुन सकते हैं।|तुमचे काम पूर्ण झाले. आता पुढची शिफ्ट निवडू शकता.
 Closing readings|आखिरी मीटर रीडिंग|शेवटचे मीटर रीडिंग
 Enter the meter reading for each nozzle when you finish selling fuel.|बिक्री खत्म होने पर हर नोज़ल की मीटर रीडिंग भरें।|विक्री संपल्यावर प्रत्येक नोझलचे मीटर रीडिंग भरा.
 Enter each payment total once. You will enter cash on the till page.|हर तरह के भुगतान की रकम एक बार भरें। नकद रकम कैश बॉक्स की स्क्रीन पर भरें।|प्रत्येक प्रकारच्या पेमेंटची रक्कम एकदाच भरा. रोख रक्कम कॅश बॉक्सच्या स्क्रीनवर भरा.

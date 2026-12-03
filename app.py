@@ -2178,6 +2178,19 @@ class Request:
             except sqlite3.IntegrityError:
                 fail("This salary, bill or bank reference already exists. Review the original record.", 409)
         if role == "manager":
+            status = re.fullmatch(r"/shifts/([0-9]{1,18})/status", route)
+            if status and method == "GET":
+                shift = db.execute("""SELECT s.submitted_at, f.manager_id IS NOT NULL AS finished
+                    FROM shifts s LEFT JOIN shift_tills t ON t.shift_id = s.id AND t.manager_id = ?
+                    LEFT JOIN manager_shift_finishes f ON f.shift_id = s.id AND f.manager_id = t.manager_id
+                        AND f.till_version = t.version
+                    WHERE s.id = ? AND s.station_id = ?
+                      AND (json_extract(s.opening_json, '$.independent') IS NULL
+                           OR json_extract(s.opening_json, '$.manager_id') = ?)""",
+                                   (user["id"], int(status[1]), user["station_id"], user["id"])).fetchone()
+                if shift is None:
+                    fail("Shift not found.", 404)
+                return {"submitted": shift["submitted_at"] is not None, "finished": bool(shift["finished"])}
             finish = re.fullmatch(r"/shifts/([0-9]{1,18})/finish-work", route)
             if finish and method == "POST":
                 return manager_finish_shift(db, user, int(finish[1]), data)

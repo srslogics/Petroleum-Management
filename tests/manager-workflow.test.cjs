@@ -515,6 +515,22 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await owner.getByRole('row', {name:/Asha Patil.*closing cash count.*545.*550/}).waitFor();
   await owner.getByRole('row', {name:/HP Pay collections.*170.*180/}).waitFor();
 
+  // An entries page that was left open should return to shift choice when the owner closes it.
+  const next = await (await context.request.post(origin + '/api/manager/shift', {data:{openings:{}}})).json();
+  await page.reload();
+  await page.getByRole('heading', {name:'Shift entries', exact:true}).waitFor();
+  const statusPath = origin + '/api/manager/shifts/' + next.id + '/status';
+  assert.deepEqual(await (await context.request.get(statusPath)).json(), {submitted:false, finished:false});
+  const closings = Object.fromEntries(next.nozzles.map(nozzle => [nozzle.id, String(nozzle.opening / 1000)]));
+  const ownerSubmit = await ownerContext.request.post(origin + '/api/owner/shifts/' + next.id + '/submit', {
+    data:{closings, collections:{}, counted:'0'},
+  });
+  assert.equal(ownerSubmit.status(), 200);
+  assert.deepEqual(await (await context.request.get(statusPath)).json(), {submitted:true, finished:false});
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.getByRole('heading', {name:'Choose your shift', exact:true}).waitFor();
+  await page.getByText('The previous shift has already been submitted.', {exact:true}).waitFor();
+
   async function openPersonalShift(tab, machine, nozzle, slot) {
     await tab.getByLabel('Choose your shift', {exact:true}).selectOption(slot);
     await tab.getByRole('button', {name:'Choose nozzles', exact:true}).click();
@@ -540,8 +556,14 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await review.waitFor({state:'hidden'});
   await managerPage(page, 'review');
   await page.getByRole('button', {name:'Review my work', exact:true}).click();
+  const staleTab = await context.newPage();
+  await staleTab.goto(origin + '/manager');
+  await staleTab.getByRole('heading', {name:'Shift entries', exact:true}).waitFor();
   await review.getByRole('button', {name:'Finish my work', exact:true}).click();
   await page.getByRole('heading', {name:'Choose your shift', exact:true}).waitFor();
+  await staleTab.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await staleTab.getByRole('heading', {name:'Choose your shift', exact:true}).waitFor();
+  await staleTab.close();
   await openPersonalShift(page, 'M1 · Machine 1', 'M1-N1 · MS (Petrol)', '2');
   await page.getByText('Opening 125 L', {exact:false}).waitFor();
   await second.getByRole('heading', {name:'Shift entries', exact:true}).waitFor();

@@ -277,13 +277,14 @@ function showManagerEntry(active) {
     </div>
     ${perTill ? "" : managerCashCounter()}</form>
     <p id="manager-save-status" class="quiet" role="status" aria-live="polite">Loading your saved entries…</p>
+    <button id="manager-next-after-submission" type="button" class="primary" hidden>Choose your shift</button>
     <button id="manager-load-draft" type="button" class="secondary" hidden>Load saved entries</button>
     <details id="manager-entry-tools" class="business-record">
       <summary>More actions</summary><div class="record-body workspace-actions">
         <button id="manager-import-figures" type="button" class="text-button">Load readings or payments</button>
         <button id="manager-read-document" type="button" class="text-button">Read a receipt or delivery slip</button>
         <button id="manager-save-now" type="button" class="text-button">Save now</button>
-        ${perTill ? '<button id="manager-refresh-shift" type="button" class="text-button">Refresh shift</button>' : ""}
+        <button id="manager-refresh-shift" type="button" class="text-button">Refresh shift</button>
       </div>
     </details>
     </div>`);
@@ -376,6 +377,8 @@ function bindShiftDraft(form, active) {
   let base = normalized(saved.data);
   let dirty = false, stopped = false, conflict = false, canMirror = true;
   let timer, inFlight;
+  let checking = false, closed = false;
+  let closureMessage;
   let local;
   try { local = JSON.parse(sessionStorage.getItem(key)); } catch {}
   const message = text => { if (!stopped) status.textContent = text; };
@@ -422,6 +425,7 @@ function bindShiftDraft(form, active) {
 
   const save = async () => {
     clearTimeout(timer);
+    if (closed) return;
     if (inFlight) {
       await inFlight;
       if (dirty && !stopped && !conflict) return save();
@@ -479,14 +483,48 @@ function bindShiftDraft(form, active) {
       return !dirty;
     } catch (error) {
       if (error.status !== 409) throw error;
-      const current = await api("/shift?mode=personal");
-      if (!stopped) {
-        showManager(current);
-        showBusinessNotice("The previous shift has already been submitted.");
-      }
+      await checkSubmission();
       return false;
     }
   };
+
+  const chooseNext = async () => {
+    const current = await api("/shift?mode=personal");
+    if (!stopped && form.isConnected && current.active?.id !== active.id) {
+      showManager(current);
+      showBusinessNotice(closureMessage);
+    }
+  };
+  const checkSubmission = async () => {
+    if (checking || stopped || !form.isConnected) return false;
+    checking = true;
+    try {
+      if (!closed) {
+        const shift = await api("/shifts/" + active.id + "/status");
+        closed = shift.submitted || shift.finished;
+        closureMessage = shift.submitted ? "The previous shift has already been submitted."
+          : "Your work is finished. You can choose your next shift.";
+      }
+      if (!closed || stopped || !form.isConnected) return false;
+      if (dirty || conflict || readTillDraft(active)) {
+        message("Check any unsaved figures before choosing the next shift.");
+        document.getElementById("manager-next-after-submission").hidden = false;
+      } else if (!document.querySelector("dialog[open]")) {
+        await chooseNext();
+      }
+      return true;
+    } finally {
+      checking = false;
+    }
+  };
+  const checkVisibleShift = () => {
+    if (document.visibilityState === "visible" && !document.querySelector("dialog[open]")) {
+      checkSubmission().catch(() => {});
+    }
+  };
+  const statusTimer = setInterval(checkVisibleShift, 15000);
+  document.addEventListener("visibilitychange", checkVisibleShift);
+  window.addEventListener("focus", checkVisibleShift);
 
   const edited = () => {
     dirty = true;
@@ -499,10 +537,12 @@ function bindShiftDraft(form, active) {
   form.addEventListener("input", edited);
   form.addEventListener("change", edited);
   listen("manager-save-now", save);
-  if (active.per_till) listen("manager-refresh-shift", async () => {
+  listen("manager-next-after-submission", chooseNext);
+  listen("manager-refresh-shift", async () => {
+    if (await checkSubmission()) return;
     if (!await refresh() || !form.isConnected) return;
     await refreshManagerOpenings(form, active);
-    await refreshManagerTills(active, form);
+    if (active.per_till) await refreshManagerTills(active, form);
   });
   listen("manager-load-draft", () => {
     moneyDialog("Load saved entries?", '<p class="money-dialog-intro">Check or write down your unsaved figures first. Loading the saved entries replaces the edits on this page.</p><button id="manager-confirm-load" type="button" class="primary">Load saved entries</button>');
@@ -524,6 +564,9 @@ function bindShiftDraft(form, active) {
     stopped = true;
     saveManagerDraftBeforeLogout = null;
     clearTimeout(timer);
+    clearInterval(statusTimer);
+    document.removeEventListener("visibilitychange", checkVisibleShift);
+    window.removeEventListener("focus", checkVisibleShift);
     window.removeEventListener("beforeunload", unload);
     window.removeEventListener("online", save);
   };
