@@ -61,6 +61,14 @@ function bindManagerEntries(form, active, {paymentMethods, preview = () => updat
     preview();
   };
   form.syncEntries = sync;
+  form.resetEntryTotals = category => {
+    const names = category === "payments" ? Object.keys(methodNames)
+      : category === "deliveries" ? fuelNames.map(fuel => "delivery_" + fuel) : ["expenses"];
+    for (const name of names) {
+      if (calculated.delete(name)) form.elements[name].readOnly = false;
+      manualTotals.delete(name);
+    }
+  };
   form.addEventListener("click", event => {
     const add = event.target.closest("[data-add-entry]");
     const remove = event.target.closest("[data-remove-entry]");

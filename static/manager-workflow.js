@@ -8,10 +8,11 @@ const managerDenominations = [500,200,100,50,20,10,5,2,1];
 const managerDraftKey = active => `tuljai-draft:${session.id}:${session.station_id}:${active.id}`;
 
 function clearManagerDrafts(account) {
-  const prefix = `tuljai-draft:${account.id}:${account.station_id}:`;
+  const suffix = `:${account.id}:${account.station_id}:`;
+  const prefixes = ["tuljai-draft", "tuljai-till-draft"].map(type => type + suffix);
   try {
     for (const key of Object.keys(sessionStorage)) {
-      if (key.startsWith(prefix)) sessionStorage.removeItem(key);
+      if (prefixes.some(prefix => key.startsWith(prefix))) sessionStorage.removeItem(key);
     }
   } catch {
     // Some browsers disable session storage.
@@ -25,24 +26,60 @@ function managerPayload(form,active) {
     expense_note:values.expense_note,shift_note:values.shift_note,entries:collectEntries(form)};
 }
 function managerDraftData(form){return {values:fields(form),entries:collectEntries(form)};}
-function restoreManagerDraft(form,data){
-  if(!data)return;
-  for(const [name,value] of Object.entries(data.values||{}))if(form.elements[name])form.elements[name].value=value;
-  for(const category of ['payments','deliveries','expenses']){
-    const list=form.querySelector(`[data-entry-list="${category}"]`);if(!list)continue;list.innerHTML='';
-    for(const row of (data.entries?.[category]||[]).slice(0,100)){
-      list.insertAdjacentHTML('beforeend',entryRow(category, form.elements.cash ? undefined : sharedPaymentMethods));
-      for(const input of list.lastElementChild.querySelectorAll('[data-field]'))input.value=row[input.dataset.field]||'';
+function sameDraftEntries(a, b) {
+  return a.length === b.length && a.every((entry, i) =>
+    Object.keys(entry).length === Object.keys(b[i]).length &&
+    Object.keys(entry).every(key => entry[key] === b[i][key]));
+}
+
+// A detailed list and the totals it controls are saved together.
+function mergeManagerDraft(base, local, remote) {
+  const merged = {values: {...remote.values}, entries: {...remote.entries}};
+  const remaining = new Set(Object.keys(base.values));
+  const groups = [
+    {names: ["upi", "card"], category: "payments"},
+    {names: ["delivery_Petrol", "delivery_Diesel"], category: "deliveries"},
+  ].filter(({category}) => [base, local, remote].some(data => data.entries[category].length));
+  groups.forEach(({names}) => names.forEach(name => remaining.delete(name)));
+  for (const name of remaining) groups.push({names: [name]});
+  for (const {names, category} of groups) {
+    const equal = (first, second) => names.every(name => first.values[name] === second.values[name])
+      && (!category || sameDraftEntries(first.entries[category], second.entries[category]));
+    if (equal(local, base)) continue;
+    if (!equal(remote, base) && !equal(local, remote)) return null;
+    for (const name of names) merged.values[name] = local.values[name];
+    if (category) merged.entries[category] = local.entries[category];
+  }
+  return merged;
+}
+
+function restoreManagerDraft(form, data) {
+  if (!data) return;
+  const current = collectEntries(form);
+  for (const [name, value] of Object.entries(data.values)) {
+    if (form.elements[name] && form.elements[name].value !== value) form.elements[name].value = value;
+  }
+  for (const category of ["payments", "deliveries", "expenses"]) {
+    const list = form.querySelector(`[data-entry-list="${category}"]`);
+    const rows = data.entries?.[category] || [];
+    if (!list || sameDraftEntries(rows, current[category])) continue;
+    form.resetEntryTotals(category);
+    list.innerHTML = "";
+    for (const row of rows) {
+      list.insertAdjacentHTML("beforeend", entryRow(category, form.elements.cash ? undefined : sharedPaymentMethods));
+      for (const input of list.lastElementChild.querySelectorAll("[data-field]")) input.value = row[input.dataset.field] || "";
     }
-    if(list.children.length)list.closest('details')?.setAttribute('open','');
+    if (rows.length) list.closest("details")?.setAttribute("open", "");
   }
   form.syncEntries();
 }
+
 function showManagerEntry(active){
   const perTill = active.per_till;
-  shell(`<div class="manager-heading"><div>${heading('Shift #'+active.id+' · '+businessDay(active.business_date),'Shift entries','Enter totals as you work. Review once before submitting.')}</div><div class="manager-draft"><span id="manager-save-status" role="status" aria-live="polite">Loading draft…</span><div class="workspace-actions"><button id="manager-import-figures" type="button" class="text-button">Import figures</button><button id="manager-read-document" type="button" class="text-button">Read receipt / challan</button><button id="manager-save-now" type="button" class="text-button">Save now</button><button id="manager-load-draft" type="button" class="text-button" hidden>Load saved draft</button></div></div></div>
-    ${perTill ? `<section class="card manager-till-banner"><div><h2>My till</h2><p id="manager-till-status" class="quiet" role="status">Checking tills…</p></div>
-      <button id="manager-my-till" type="button" class="secondary">My till</button></section>` : ""}
+  shell(`<div class="manager-heading"><div>${heading('Shift #'+active.id+' · '+businessDay(active.business_date),'Shift entries','Enter totals as you work. Review once before submitting.')}</div><div class="manager-draft"><span id="manager-save-status" role="status" aria-live="polite">Loading draft…</span><div class="workspace-actions"><button id="manager-import-figures" type="button" class="text-button">Import figures</button><button id="manager-read-document" type="button" class="text-button">Read receipt / challan</button><button id="manager-save-now" type="button" class="text-button">Save now</button>${perTill ? '<button id="manager-refresh-shift" type="button" class="text-button">Refresh shift</button>' : ""}<button id="manager-load-draft" type="button" class="text-button" hidden>Load saved draft</button></div></div></div>
+    ${perTill ? `<section class="card manager-till-banner"><div><h2>My till</h2><p><strong>${safe(session.name)}</strong></p><p id="manager-till-status" class="quiet" role="status">Checking tills…</p>
+      <p id="manager-open-tills" class="quiet"></p></div>
+      <button id="manager-my-till" type="button" class="primary">My till</button></section>` : ""}
     <form id="close-shift" class="manager-entry-form"><div class="manager-entry-layout"><div class="manager-entry-main">
     <nav class="manager-entry-tabs" aria-label="Entry sections">${[['meters','Meters & stock'],['collections','Collections'],['deliveries','Deliveries'],['expenses',perTill?'Shift notes':'Expenses']].map(([id,label],i)=>`<button id="manager-tab-${id}" type="button" class="${i?'':'selected'}" aria-controls="manager-panel-${id}" ${i?'':'aria-current="true"'} data-manager-tab="${id}">${label}</button>`).join('')}</nav>
     <section id="manager-panel-meters" class="card card-flow manager-panel"><header class="section-head"><div><h2>Meter readings</h2><p>Enter the current closing reading for each nozzle.</p></div></header><div class="nozzle-list">${active.nozzles.map(n=>`<div class="nozzle-row"><div><strong>${safe(n.code)}</strong> ${fuelTag(n.fuel)}<small>Opening ${volume(n.opening)} · ${money(active.rates[n.fuel])} / L</small><small id="sold-${n.id}">Sold —</small></div>${numberField(n.code+' closing reading (L)','closing_'+n.id,{step:'0.001',min:decimal(n.opening,1000),required:true})}</div>`).join('')}</div>
@@ -59,12 +96,7 @@ function showManagerEntry(active){
   document.querySelectorAll('[data-manager-tab]').forEach(button=>button.addEventListener('click',()=>select(button.dataset.managerTab)));
   let handlingInvalid=false;
   form.addEventListener('invalid',event=>{if(handlingInvalid){event.preventDefault();return;}handlingInvalid=true;setTimeout(()=>handlingInvalid=false,0);const panel=event.target.closest('.manager-panel');if(event.target.closest('#manager-cash-dialog')&&!document.querySelector('#manager-cash-dialog').open)document.querySelector('#manager-cash-dialog').showModal();if(panel){select(panel.id.replace('manager-panel-',''));const details=event.target.closest('details');if(details)details.open=true;}},true);
-  const saved=active.draft||{version:0,data:null};
-  let local=null;try{local=JSON.parse(sessionStorage.getItem(managerDraftKey(active)));}catch{}
-  const localDirty=Boolean(local?.dirty), localConflict=localDirty&&(local.version!==saved.version||local.conflict);
-  const restore=localDirty?local.data:saved.data;
-  restoreManagerDraft(form,restore);updatePreview(form,active);
-  const draft=bindShiftDraft(form,active,saved,localDirty,localConflict);
+  const draft = bindShiftDraft(form, active);
   if (perTill) {
     listen("manager-my-till", () => openManagerTill(active, form));
     refreshManagerTills(active, form).catch(() => {
@@ -75,48 +107,174 @@ function showManagerEntry(active){
   listen("manager-read-document",async()=>{automationData=await api("/automation");openDocumentReader({active,form,draft});});
   bindForm('close-shift',async()=>showManagerReview(form,active,draft));
 }
-function bindShiftDraft(form,active,saved,dirty,localConflict=false){
-  let version=saved.version,changed=dirty,stopped=false,timer=null,inFlight=null,conflict=localConflict,failed=false;
-  const status=document.querySelector('#manager-save-status'), key=managerDraftKey(active);
-  let canMirror=true;
+function bindShiftDraft(form, active) {
+  const saved = active.draft || {version: 0, data: null};
+  const path = "/shifts/" + active.id + "/draft";
+  const status = document.getElementById("manager-save-status");
+  const loadButton = document.getElementById("manager-load-draft");
+  const key = managerDraftKey(active);
+  const empty = managerDraftData(form);
+  const normalized = data => ({values: {...empty.values, ...data?.values}, entries: {...empty.entries, ...data?.entries}});
+  let version = saved.version;
+  let base = normalized(saved.data);
+  let dirty = false, stopped = false, conflict = false, canMirror = true;
+  let timer, inFlight;
+  let local;
+  try { local = JSON.parse(sessionStorage.getItem(key)); } catch {}
+  const message = text => { if (!stopped) status.textContent = text; };
   const mirror = () => {
     try {
-      if (changed) sessionStorage.setItem(key, JSON.stringify({version, data:managerDraftData(form), dirty:true, conflict}));
+      if (dirty) sessionStorage.setItem(key, JSON.stringify({version, base, data: managerDraftData(form), dirty, conflict}));
       else sessionStorage.removeItem(key);
-    } catch {
-      canMirror = false;
+    } catch { canMirror = false; }
+  };
+
+  const markConflict = () => {
+    conflict = true;
+    loadButton.hidden = false;
+    mirror();
+    message("Draft changed elsewhere. Check your unsaved figures before loading the saved version.");
+  };
+  const mergeLatest = latest => {
+    if (stopped) return false;
+    const remote = normalized(latest.data);
+    const merged = dirty ? mergeManagerDraft(base, managerDraftData(form), remote) : remote;
+    if (!merged) {
+      markConflict();
+      return false;
+    }
+    base = remote;
+    version = latest.version;
+    restoreManagerDraft(form, merged);
+    mirror();
+    return true;
+  };
+
+  if (local?.dirty) {
+    dirty = true;
+    conflict = local.conflict || local.version !== version;
+    if (local.base && !local.conflict && active.per_till && local.version !== version) {
+      const merged = mergeManagerDraft(normalized(local.base), normalized(local.data), base);
+      if (merged) {
+        local.data = merged;
+        conflict = false;
+      }
+    }
+  }
+  restoreManagerDraft(form, local?.dirty ? normalized(local.data) : base);
+
+  const save = async () => {
+    clearTimeout(timer);
+    if (inFlight) {
+      await inFlight;
+      if (dirty && !stopped && !conflict) return save();
+      return;
+    }
+    if (!dirty || stopped || conflict) return;
+    let failed = false;
+    inFlight = (async () => {
+      message("Saving…");
+      try {
+        for (let attempt = 0; attempt < 3 && !stopped; attempt++) {
+          const data = managerDraftData(form);
+          try {
+            const result = await api(path, {version, data});
+            version = result.version;
+            base = data;
+            dirty = JSON.stringify(managerDraftData(form)) !== JSON.stringify(data);
+            if (!stopped) mirror();
+            message(dirty ? "Unsaved changes" : "Saved " + timestamp(result.saved_at));
+            return;
+          } catch (error) {
+            if (error.status !== 409) throw error;
+            if (!active.per_till) {
+              markConflict();
+              return;
+            }
+            if (!mergeLatest(await api(path))) return;
+          }
+        }
+        throw Error("Shift entries are being updated.");
+      } catch (error) {
+        failed = true;
+        if (error.status === 409) {
+          message("This shift may have been submitted. Use Refresh shift to check.");
+        } else {
+          message(canMirror ? "Not saved online · kept in this tab. Retry save." : "Not saved. Keep this page open and retry.");
+        }
+      }
+    })();
+    try { await inFlight; } finally { inFlight = null; }
+    if (dirty && !failed && !conflict && !stopped) timer = setTimeout(save, 1500);
+  };
+
+  const refresh = async () => {
+    await save();
+    if (stopped || conflict) return false;
+    try {
+      const latest = await api(path);
+      if (stopped) return false;
+      if (latest.version > version) {
+        if (!mergeLatest(latest)) return false;
+        await save();
+      }
+      if (!dirty) message("Saved entries are up to date.");
+      return !dirty;
+    } catch (error) {
+      if (error.status !== 409) throw error;
+      const current = await api("/shift");
+      if (!stopped) {
+        showManager(current);
+        showBusinessNotice("The previous shift has already been submitted.");
+      }
+      return false;
     }
   };
-  const message=text=>{if(!stopped)status.textContent=text;};
-  const capture=()=>JSON.stringify(managerDraftData(form));
-  const save=async()=>{
-    clearTimeout(timer);if(stopped||conflict||!changed)return;
-    if(inFlight){await inFlight;if(changed&&!stopped&&!conflict)return save();return;}
-    const data=capture();failed=false;message('Saving…');
-    inFlight=(async()=>{try{
-      const result=await api('/shifts/'+active.id+'/draft',{version,data:JSON.parse(data)});
-      version=result.version;changed=capture()!==data;if(!stopped)mirror();message(changed?'Unsaved changes':'Saved '+timestamp(result.saved_at));
-    }catch(error){failed=true;if(error.status===409){conflict=true;if(!stopped)mirror();if(!stopped)document.querySelector('#manager-load-draft')?.removeAttribute('hidden');message('Draft changed elsewhere. Load saved draft to continue.');}else message(canMirror?'Not saved online · kept in this tab. Retry save.':'Not saved. Keep this page open and retry.');
-    }finally{inFlight=null;}})();
-    await inFlight;if(changed&&!failed&&!conflict&&!stopped)timer=setTimeout(save,1500);
+
+  const edited = () => {
+    dirty = true;
+    mirror();
+    if (conflict) return;
+    message("Unsaved changes");
+    clearTimeout(timer);
+    timer = setTimeout(save, 500);
   };
-  const edited=()=>{changed=true;mirror();message(conflict?'Draft changed elsewhere. Load saved draft to continue.':'Unsaved changes');clearTimeout(timer);timer=setTimeout(save,500);};
-  form.addEventListener('input',edited);form.addEventListener('change',edited);
-  listen('manager-save-now',save);
-  listen('manager-load-draft',()=>{moneyDialog('Load saved entries?',`<p class="money-dialog-intro">This replaces the entries on this page with the latest saved draft. Your unsaved edits on this page will be discarded.</p><button id="manager-confirm-load" type="button" class="primary">Load saved draft</button>`);listen('manager-confirm-load',async()=>{const latest=await api('/shifts/'+active.id+'/draft');stopManagerDraft();try{sessionStorage.removeItem(key);}catch{}active.draft=latest;showManagerEntry(active);});});
-  const unload=event=>{if(changed){mirror();event.preventDefault();event.returnValue='';}};
-  window.addEventListener('beforeunload',unload);
-  window.addEventListener('online',save);
-  saveManagerDraftBeforeLogout = async () => {
-    await save();
-    return !changed;
+  form.addEventListener("input", edited);
+  form.addEventListener("change", edited);
+  listen("manager-save-now", save);
+  if (active.per_till) listen("manager-refresh-shift", async () => {
+    if (await refresh() && form.isConnected) await refreshManagerTills(active, form);
+  });
+  listen("manager-load-draft", () => {
+    moneyDialog("Load saved entries?", '<p class="money-dialog-intro">Check or write down your unsaved figures first. Loading the saved entries replaces the edits on this page.</p><button id="manager-confirm-load" type="button" class="primary">Load saved draft</button>');
+    listen("manager-confirm-load", async () => {
+      const latest = await api(path);
+      stopManagerDraft();
+      try { sessionStorage.removeItem(key); } catch {}
+      active.draft = latest;
+      showManagerEntry(active);
+    });
+  });
+  const unload = event => { if (dirty) { mirror(); event.preventDefault(); event.returnValue = ""; } };
+  window.addEventListener("beforeunload", unload);
+  window.addEventListener("online", save);
+  saveManagerDraftBeforeLogout = async () => { await save(); return !dirty && !readTillDraft(active); };
+  stopManagerDraft = () => {
+    if (stopped) return;
+    mirror();
+    stopped = true;
+    saveManagerDraftBeforeLogout = null;
+    clearTimeout(timer);
+    window.removeEventListener("beforeunload", unload);
+    window.removeEventListener("online", save);
   };
-  stopManagerDraft=()=>{if(stopped)return;mirror();stopped=true;saveManagerDraftBeforeLogout=null;clearTimeout(timer);window.removeEventListener('beforeunload',unload);window.removeEventListener('online',save);};
-  message(dirty?'Restored unsaved entries from this tab':saved.data?'Draft restored · '+timestamp(saved.saved_at):'Ready for entries');
-  if(conflict){document.querySelector('#manager-load-draft').hidden=false;message('Draft changed elsewhere. Your local edits are kept. Load saved draft to continue.');}
-  else if(dirty)timer=setTimeout(save,500);
-  return {save,version:()=>version,isDirty:()=>changed,conflicted:()=>conflict,finish:()=>{changed=false;stopManagerDraft();try{sessionStorage.removeItem(key);}catch{}}};
+  message(dirty ? "Restored unsaved entries from this tab" : saved.data ? "Draft restored · " + timestamp(saved.saved_at) : "Ready for entries");
+  if (conflict) markConflict();
+  else if (dirty) timer = setTimeout(save, 500);
+  return {save, refresh, version: () => version, isDirty: () => dirty, conflicted: () => conflict,
+    finish: () => { dirty = false; clearTillDraft(active); stopManagerDraft(); }};
 }
+
 function managerCashCounter() {
   return `<dialog id="manager-cash-dialog" aria-labelledby="manager-cash-title"><header class="money-dialog-header"><h2 id="manager-cash-title">Count cash</h2><button id="manager-cash-close" class="text-button" type="button" aria-label="Close cash counter">✕</button></header><div class="money-dialog-body"><div class="manager-cash-grid">${managerDenominations.map(value=>`<label>₹${value} × quantity<input name="cash_count_${value}" type="number" inputmode="numeric" step="1" min="0" max="1000000" placeholder="0"></label>`).join('')}</div>${numberField('Other cash (₹)','cash_count_other')}<div class="outgoing-net" id="manager-cash-total">₹0.00</div><button id="manager-cash-apply" type="button" class="primary">Use counted total</button><p class="form-error" role="alert" id="manager-cash-error"></p></div></dialog>`;
 }
@@ -132,7 +290,19 @@ function bindManagerCash(form){
 async function showManagerReview(form,active,draft){
   const tillInfo = active.per_till ? await refreshManagerTills(active, form) : null;
   if (!form.isConnected) return;
-  if (tillInfo?.open_count) throw Error("Close every open till before reviewing and submitting the shift.");
+  if (tillInfo && readTillDraft(active) && tillInfo.mine?.closed_at) {
+    throw Error("This tab has unsaved till figures. Open My till to check them before submitting.");
+  }
+  if (tillInfo?.open_count) {
+    const names = tillInfo.open_managers?.join(", ");
+    throw Error("Close every open till before submitting." + (names ? " Still open: " + names + "." : ""));
+  }
+  if (active.per_till && !await draft.refresh()) {
+    if (!form.isConnected) return;
+    throw Error(draft.conflicted() ? "Review the entries changed on another device before submitting." : "Save your shift entries online before reviewing.");
+  }
+  if (!form.isConnected || !form.reportValidity()) return;
+  const reviewedVersion = draft.version();
   const payload=managerPayload(form,active);
   const amounts=Object.fromEntries(Object.entries(payload.collections).map(([key,value])=>[key,Math.round(Number(value||0)*100)]));
   if (tillInfo) amounts.cash = tillInfo.totals.cash;
@@ -147,7 +317,9 @@ async function showManagerReview(form,active,draft){
   bindForm('manager-final-submit',async()=>{
     if(draft.conflicted())throw Error('This draft changed elsewhere. Go back and load the saved draft before submitting.');
     await draft.save();
-    if(draft.conflicted())throw Error('This draft changed elsewhere. Go back and load the saved draft before submitting.');
+    if (draft.conflicted()) throw Error("This draft changed elsewhere. Go back and load the saved draft before submitting.");
+    if (draft.isDirty()) throw Error("Go back and save your entries online before submitting.");
+    if (active.per_till && draft.version() !== reviewedVersion) throw Error("Entries changed. Go back and review the latest figures.");
     lastSubmission=await api('/shifts/'+active.id+'/submit',{...payload,draft_version:draft.version(),till_revision:tillInfo?.revision});draft.finish();await showHome();
   });
 }

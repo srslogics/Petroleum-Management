@@ -58,9 +58,11 @@ def till_state(tills, manager_id):
     totals = {key: sum(till[key] for till in tills) for key in ("opening_cash", "cash", "expenses", "expected")}
     for key in ("counted", "cash_difference"):
         totals[key] = None if any(till[key] is None for till in tills) else sum(till[key] for till in tills)
+    open_managers = [till["manager"] for till in tills if till["closed_at"] is None]
     return {
         "mine": next((till for till in tills if till["manager_id"] == manager_id), None),
-        "open_count": sum(till["closed_at"] is None for till in tills),
+        "open_count": len(open_managers),
+        "open_managers": open_managers,
         "count": len(tills),
         "totals": totals,
         "revision": till_revision(tills),

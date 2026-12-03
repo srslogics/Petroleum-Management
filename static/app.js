@@ -234,7 +234,7 @@ function shell(content, view = "home") {
   window.scrollTo(0, 0);
   listen("logout", async () => {
     if (role === "manager" && saveManagerDraftBeforeLogout && !await saveManagerDraftBeforeLogout()
-        && !window.confirm("Some shift entries could not be saved. Sign out and discard the unsaved entries in this tab?")) return;
+        && !window.confirm("There are unsaved shift or till entries in this tab. Sign out and discard them?")) return;
     await api("/logout", {});
     ownerViewRequest++;
     if (role === "manager") {
@@ -303,7 +303,7 @@ function bindForm(id, onSubmit, expire = true) {
   form.addEventListener("submit", async event => {
     event.preventDefault();
     const button = event.submitter || form.querySelector('button:not([type="button"])');
-    const errorbox = form.querySelector(".form-error");
+    const errorbox = form.querySelector(":scope > .form-error") || form.querySelector(".form-error");
     if (button.disabled) return;
     const label = button.innerHTML;
     button.disabled = true;
@@ -384,7 +384,7 @@ function showManager(state) {
   }
   const setup = state.setup;
   const missingRates = fuelNames.some(fuel => !setup.fuels[fuel].rate);
-  shell(`${heading("Station operations", "Open a shift", "Confirm the opening meter readings before starting operations.")}
+  shell(`${heading("Station operations", "Open a shift", "One manager opens the station shift. Everyone else joins with their own sign-in.")}
     ${lastSubmission ? `<div class="success" role="status">Shift #${lastSubmission.id} submitted by ${safe(lastSubmission.submitter)}.</div>` : ""}
     <form id="open-shift" class="work-grid">
       <section class="card">
@@ -406,18 +406,38 @@ function showManager(state) {
       ${numberField("Opening cash in your till (₹)", "opening_cash", {required: true, value: "0.00"})}
       <p class="quiet">Enter the cash already in your till when you start.</p>
       ${missingRates ? `<div class="inline-warning">${icon("warning")}<div><strong>Waiting for fuel rates</strong><p>Ask the owner to set the selling rates in Station settings before you open the shift.</p></div></div>`
-        : `${errorbox}<button class="primary">Open shift ${icon("arrow")}</button>`}</section>
+        : `${errorbox}<button class="primary">Open shift ${icon("arrow")}</button>`}
+      <button id="join-open-shift" type="button" class="secondary">Join open shift</button></section>
     </form>`);
+  const form = document.getElementById("open-shift");
+  const join = async () => {
+    const current = await api("/shift");
+    if (!current.active || !form.isConnected) return false;
+    const openingCash = form.elements.opening_cash.value;
+    lastSubmission = undefined;
+    showManager(current);
+    if (current.active.per_till) {
+      await openManagerTill(current.active, document.getElementById("close-shift"), {openingCash});
+    }
+    return true;
+  };
+  listen("join-open-shift", async () => {
+    if (!await join() && form.isConnected) throw Error("There is no open shift yet. The first manager needs to open it.");
+  });
   if (missingRates) {
-    document.querySelector("#open-shift").addEventListener("submit", event => event.preventDefault());
+    form.addEventListener("submit", event => event.preventDefault());
     return;
   }
   bindForm("open-shift", async form => {
     const values = fields(form);
     const openings = Object.fromEntries(setup.nozzles.map(nozzle => [nozzle.id, values["opening_" + nozzle.id]]));
-    const active = await api("/shift", {openings, opening_cash: values.opening_cash});
-    lastSubmission = undefined;
-    showManagerEntry(active);
+    try {
+      const active = await api("/shift", {openings, opening_cash: values.opening_cash});
+      lastSubmission = undefined;
+      showManagerEntry(active);
+    } catch (error) {
+      if (error.status !== 409 || !await join()) throw error;
+    }
   });
 }
 
