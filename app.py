@@ -89,6 +89,9 @@ CREATE TABLE IF NOT EXISTS nozzles (
     code TEXT NOT NULL COLLATE NOCASE, fuel TEXT NOT NULL, UNIQUE(station_id, code),
     FOREIGN KEY(station_id, fuel) REFERENCES fuels(station_id, fuel)
 );
+CREATE TABLE IF NOT EXISTS retired_nozzles (
+    nozzle_id INTEGER PRIMARY KEY REFERENCES nozzles(id)
+);
 CREATE TABLE IF NOT EXISTS machines (
     id INTEGER PRIMARY KEY, station_id INTEGER NOT NULL REFERENCES stations(id),
     name TEXT NOT NULL COLLATE NOCASE, UNIQUE(station_id, name)
@@ -413,7 +416,8 @@ def config_queries(sid):
         ("""SELECT n.id, n.code, n.fuel, nm.nozzle_id AS machine_configured, m.id AS machine_id, m.name AS machine_name
             FROM nozzles n LEFT JOIN nozzle_machines nm ON nm.nozzle_id = n.id
             LEFT JOIN machines m ON m.id = nm.machine_id AND m.station_id = n.station_id
-            WHERE n.station_id = ? ORDER BY n.id""", (sid,)),
+            LEFT JOIN retired_nozzles r ON r.nozzle_id = n.id
+            WHERE n.station_id = ? AND r.nozzle_id IS NULL ORDER BY n.id""", (sid,)),
     ]
 
 
@@ -1338,7 +1342,8 @@ def save_config(db, sid, body):
             fuel = nozzle.get("fuel")
             if not code or fuel not in FUELS:
                 fail("Enter a nozzle code and pick Petrol or Diesel.")
-            count = db.execute("SELECT COUNT(*) AS total FROM nozzles WHERE station_id = ?", (sid,)).fetchone()["total"]
+            count = db.execute("""SELECT COUNT(*) AS total FROM nozzles n LEFT JOIN retired_nozzles r ON r.nozzle_id = n.id
+                                  WHERE n.station_id = ? AND r.nozzle_id IS NULL""", (sid,)).fetchone()["total"]
             if count >= 50:
                 fail("This station has reached the limit of 50 nozzles.", 409)
             try:
@@ -1355,7 +1360,8 @@ def save_config(db, sid, body):
                 fail("Choose a valid nozzle.")
             code = required_note(rename.get("code", ""), "a nozzle name", 20)
             try:
-                renamed = db.execute("UPDATE nozzles SET code = ? WHERE station_id = ? AND id = ? RETURNING id",
+                renamed = db.execute("""UPDATE nozzles SET code = ? WHERE station_id = ? AND id = ?
+                                        AND id NOT IN (SELECT nozzle_id FROM retired_nozzles) RETURNING id""",
                                      (code, sid, ident)).fetchone()
             except sqlite3.IntegrityError:
                 fail("A nozzle with that name already exists.", 409)
@@ -1363,6 +1369,16 @@ def save_config(db, sid, body):
                 fail("Nozzle not found.", 404)
             if "machine_id" in rename:
                 save_nozzle_machine(db, sid, ident, rename["machine_id"])
+        if "remove_nozzle" in body:
+            ident = body["remove_nozzle"]
+            if type(ident) is not int or not 0 < ident < 10**18:
+                fail("Choose a valid nozzle.")
+            removed = db.execute("""INSERT INTO retired_nozzles(nozzle_id)
+                                    SELECT id FROM nozzles WHERE station_id = ? AND id = ?
+                                    ON CONFLICT(nozzle_id) DO UPDATE SET nozzle_id = excluded.nozzle_id
+                                    RETURNING nozzle_id""", (sid, ident)).fetchone()
+            if not removed:
+                fail("Nozzle not found.", 404)
         if "opening_stock" in body:
             stock = mapping(body["opening_stock"], "opening stock")
             if db.execute("SELECT 1 FROM shifts WHERE station_id = ? AND submitted_at IS NOT NULL", (sid,)).fetchone():
