@@ -205,7 +205,7 @@ form > label + label, .password-entry { margin-top: .9rem; }
   border-top: 0;
   background: var(--surface);
 }
-.daily-sales + .ledger-columns { border-top: 1px solid var(--line); }
+.daily-sales + .ledger-summary { border-top: 1px solid var(--line); }
 .daily-sales-total > strong {
   display: block;
   margin-top: .28rem;
@@ -235,7 +235,64 @@ form > label + label, .password-entry { margin-top: .9rem; }
 .report-values > .ledger-total :is(dt, dd) { color: var(--ink); }
 .report-table :is(th, td) { vertical-align: top; }
 .report-table .numeric { white-space: nowrap; }
-.report-table .report-shift-link { justify-content: flex-start; text-align: left; margin: -.4rem 0 -.15rem -.45rem; }
+.ledger-sheet > .daily-total-heading { padding-bottom: 0; border-bottom: 0; }
+.daily-disclosure { border: 1px solid var(--line); border-radius: .55rem; min-width: 0; }
+.daily-disclosure + .daily-disclosure { margin-top: .55rem; }
+.daily-disclosure > summary {
+  position: relative;
+  display: block;
+  padding: .75rem 2.3rem .75rem .9rem;
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.daily-disclosure > summary::-webkit-details-marker { display: none; }
+.daily-disclosure > summary::after {
+  content: "";
+  position: absolute;
+  inset: .95rem .95rem auto auto;
+  width: .5rem;
+  height: .5rem;
+  border: solid var(--accent);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.daily-disclosure[open] > summary::after { transform: translateY(.25rem) rotate(225deg); }
+.daily-disclosure[open] > summary { border-bottom: 1px solid var(--line); }
+.daily-disclosure-body { padding: .9rem; min-width: 0; }
+.day-shifts > .daily-disclosure > summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) repeat(2, minmax(0, 1fr));
+  gap: .65rem 1rem;
+  align-items: start;
+  background: var(--accent-soft);
+  border-radius: .55rem;
+}
+.daily-shift-name small, .daily-shift-figure > * { display: block; }
+.daily-shift-name > small { margin-top: .25rem; }
+.daily-shift-time { color: var(--muted); margin-bottom: .8rem; }
+.daily-shift-breakdown {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 1rem;
+}
+.daily-shift-breakdown h3, .daily-machines > h3 { margin-bottom: .35rem; }
+.daily-machines, .daily-shift-breakdown ~ .daily-disclosure { margin-top: .9rem; }
+.daily-machine-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem 1rem;
+  color: var(--muted);
+  margin-top: .2rem;
+}
+.daily-machine-totals strong { color: var(--ink); }
+.daily-original-report { margin-top: .65rem; }
+@media (max-width: 600px) {
+  .day-shifts > .daily-disclosure > summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .daily-shift-name { grid-column: 1 / -1; }
+  .daily-disclosure-body { padding: .65rem; }
+}
 .daily-notes { display: grid; gap: .55rem; margin-top: .7rem; }
 .daily-notes > div { padding: .5rem 0; border-top: 1px solid var(--line); }
 .daily-notes p { margin-top: .28rem; white-space: pre-wrap; }
@@ -327,7 +384,8 @@ form > label + label, .password-entry { margin-top: .9rem; }
   .report-table .numeric { white-space: normal; }
   .report-table thead { display: table-header-group; }
   .report-table tr, .ledger-columns > .ledger-section, .daily-notes > div { break-inside: avoid; }
-  .report-shift-link { color: #151515; min-height: 0; margin: 0 !important; padding: 0; }
+  .daily-original-report, .daily-disclosure > summary::after { display: none; }
+  .daily-disclosure > summary { break-after: avoid; }
 }
 
 .connection-banner { padding: .65rem max(1rem, env(safe-area-inset-left)); color: var(--warning); background: var(--warning-soft); border-bottom: 1px solid var(--warning-line); }
@@ -367,8 +425,6 @@ input, select, textarea { scroll-margin-block: 1rem; }
 .recorded-entries { display: grid; gap: .6rem; margin-top: .65rem; }
 .recorded-entries > div { border-top: 1px solid var(--line); padding-top: .65rem; }
 .recorded-entries p { color: var(--muted); margin-top: .2rem; }
-.day-entry-group { margin-top: 1rem; }
-.day-entry-group .card { margin-top: .6rem; box-shadow: none; }
 
 /* Owner business controls */
 .owner-control-summary { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.5rem; }

@@ -995,7 +995,9 @@ def daily_owner_report(db, sid, selected, *, in_write=False):
             key: payload[key] for key in ("expenses", "expected", "counted", "cash_difference", "sales", "collection_difference", "expense_note")
         } | {"payments": {method: payload["collections"].get(method, 0) for method in METHODS},
              "shift_slot": payload.get("shift_slot", shift_slot(row["opened_at"])), "fleet_payments": payload.get("fleet_payments", {}),
-             "tills": payload.get("tills", []),
+             "opening_cash": payload.get("opening_cash", 0), "tills": payload.get("tills", []),
+             "litres": sum(fuel["litres"] for fuel in payload["fuels"].values()),
+             "fuels": payload["fuels"], "nozzles": payload["nozzles"],
              "entries": payload.get("entries", {}), "shift_note": payload.get("shift_note", "")})
     sales = sum(fuel["sales"] for fuel in fuels.values())
     accounted = sum(payments.values()) + sum(fleet.values())

@@ -575,6 +575,11 @@ class WorkflowTest(unittest.TestCase):
             "book_at_reading": 8090000, "difference": -2000,
         })
         self.assertEqual([shift["id"] for shift in response["shifts"]], [first["id"], second["id"]])
+        first_detail, second_detail = response["shifts"]
+        self.assertEqual(first_detail["fuels"]["Petrol"]["delivery"], 100000)
+        self.assertEqual(second_detail["litres"], 20000)
+        self.assertEqual(first_detail["nozzles"][0]["closing"], second_detail["nozzles"][0]["opening"])
+        self.assertEqual(second_detail["nozzles"][0]["closing"], 120000)
         self.assertEqual(response["shifts"][0]["review_note"], "Cash checked")
         self.assertEqual(response["shifts"][0]["expense_note"], "Cleaning")
         next_day = self.expect(200, "/api/owner/daily-report")
