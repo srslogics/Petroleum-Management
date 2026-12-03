@@ -433,6 +433,7 @@ def config(db, sid):
 
 OPEN_SHIFT_QUERY = """SELECT * FROM shifts WHERE station_id = ? AND submitted_at IS NULL
                       AND json_extract(opening_json, '$.independent') IS NULL"""
+UNRECONCILED_SHIFTS_QUERY = "SELECT * FROM shifts WHERE station_id = ? AND submitted_at IS NULL ORDER BY id"
 LATEST_SHIFT_QUERY = """SELECT id, business_date, submitted_at, report_json FROM shifts
                         WHERE station_id = ? AND submitted_at IS NOT NULL ORDER BY id DESC LIMIT 1"""
 NOZZLE_OPENINGS_QUERY = """SELECT n.id, r.reading FROM nozzles n
@@ -1374,25 +1375,25 @@ def save_config(db, sid, body):
 
 
 def save_nozzle_openings(db, sid, readings):
-    nozzles, active, latest = execute_many(db, [
-        config_queries(sid)[1], (OPEN_SHIFT_QUERY, (sid,)), (LATEST_SHIFT_QUERY, (sid,)),
+    nozzles, active = execute_many(db, [
+        config_queries(sid)[1], (UNRECONCILED_SHIFTS_QUERY, (sid,)),
     ])
     nozzles = {str(row["id"]): row["code"] for row in nozzles}
     readings = mapping(readings, "nozzle opening readings", nozzles)
-    active_shift = active.fetchone()
-    opening = json.loads(active_shift["opening_json"]) if active_shift else {}
-    running = {str(nozzle["id"]): nozzle for nozzle in opening.get("nozzles", [])}
-    changed = False
-    closings = previous_closings(latest.fetchone())
+    openings = {row["id"]: json.loads(row["opening_json"]) for row in active}
+    running = {str(nozzle["id"]): (shift_id, nozzle)
+               for shift_id, opening in openings.items() for nozzle in opening["nozzles"]}
+    changed = set()
+    closings, _ = personal_meter_state(db, sid)
     for key, value in readings.items():
         ident = int(key)
         if key in running:
-            nozzle = running[key]
+            shift_id, nozzle = running[key]
             if nozzle["opening"] is not None:
                 fail(f"{nozzles[key]} already has an opening reading for this shift.", 409)
             nozzle.update(opening=number(value, 3, f"{nozzles[key]} opening reading"),
                           opening_source="owner")
-            changed = True
+            changed.add(shift_id)
             continue
         if ident in closings:
             fail(f"{nozzles[key]} uses the last submitted closing reading.", 409)
@@ -1403,8 +1404,8 @@ def save_nozzle_openings(db, sid, readings):
             db.execute("DELETE FROM manager_opening_readings WHERE nozzle_id = ?", (ident,))
             db.execute("""INSERT INTO nozzle_opening_readings VALUES (?, ?)
                        ON CONFLICT(nozzle_id) DO UPDATE SET reading = excluded.reading""", (ident, reading))
-    if changed:
-        db.execute("UPDATE shifts SET opening_json = ? WHERE id = ?", (json.dumps(opening), active_shift["id"]))
+    for shift_id in changed:
+        db.execute("UPDATE shifts SET opening_json = ? WHERE id = ?", (json.dumps(openings[shift_id]), shift_id))
 
 
 def shift_meter_readings(db, user, method, shift_id, body):
@@ -2139,13 +2140,13 @@ class Request:
                     fuels, nozzles, machines, latest, owner_openings, active = read_snapshot(db, [
                         *config_queries(sid),
                         (MACHINES_QUERY, (sid,)),
-                        (LATEST_SHIFT_QUERY, (sid,)), (NOZZLE_OPENINGS_QUERY, (sid,)), (OPEN_SHIFT_QUERY, (sid,)),
+                        (LATEST_SHIFT_QUERY, (sid,)), (NOZZLE_OPENINGS_QUERY, (sid,)), (UNRECONCILED_SHIFTS_QUERY, (sid,)),
                     ])
                     setup = unpack_config(fuels, nozzles)
                     setup["machines"] = [dict(row) for row in machines]
-                    closings = previous_closings(latest[0] if latest else None)
+                    closings, _ = personal_meter_state(db, sid)
                     presets = {row["id"]: row["reading"] for row in owner_openings}
-                    running = {n["id"]: n["opening"] for n in open_shift_public(active[0])["nozzles"]} if active else {}
+                    running = {n["id"]: n["opening"] for row in active for n in open_shift_public(row)["nozzles"]}
                     for nozzle in setup["nozzles"]:
                         ident = nozzle["id"]
                         nozzle.update(opening=running.get(ident, closings.get(ident, presets.get(ident))),

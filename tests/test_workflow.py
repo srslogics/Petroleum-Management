@@ -548,6 +548,9 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(other.request(root, other_values)[0], 409)
         status, second = other.request(root, other_values | {"nozzle_ids": [2], "openings": {"2": 200}})
         self.assertEqual(status, 200, second)
+        settings = self.expect(200, "/api/owner/settings")["setup"]["nozzles"]
+        self.assertEqual([(n["opening"], n["opening_locked"]) for n in settings], [(100000, True), (200000, True)])
+        self.expect(409, "/api/owner/settings", {"nozzle_openings": {"2": "202"}})
         first_path = f"/api/manager/shifts/{first['id']}"
         self.assertEqual(other.request(first_path + "/draft")[0], 404)
         self.expect(409, root, {"independent": True, "nozzle_ids": [1], "opening_cash": 25})
