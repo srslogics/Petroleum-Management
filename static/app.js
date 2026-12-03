@@ -1134,7 +1134,19 @@ function openNozzleName(nozzle, button, machines) {
     ${nozzleMachineField(machines, nozzle)}
     <p class="money-form-hint">The name and machine apply from the next shift.</p>
     ${errorbox}<button class="primary">Save nozzle</button>
+    <button id="remove-nozzle" type="button" class="text-button money-danger">Remove nozzle</button>
   </form>`);
+  listen("remove-nozzle", () => {
+    moneyDialog("Remove " + nozzle.code + "?", `<form id="remove-nozzle-form" class="money-form">
+      <p class="money-form-hint">This nozzle will disappear from Station settings and new shifts. Its readings stay in shifts already opened and in past reports.</p>
+      ${errorbox}<button class="primary money-danger-button">Remove nozzle</button>
+    </form>`);
+    bindForm("remove-nozzle-form", async form => {
+      await api("/settings", {remove_nozzle: nozzle.id});
+      const settings = await api("/settings");
+      if (button.isConnected && form.isConnected) showSettings(settings, nozzle.code + " removed.");
+    });
+  });
   bindForm("rename-nozzle-form", async form => {
     const setup = await api("/settings", {rename_nozzle: {id: nozzle.id, ...nozzleMachineDetails(form)}});
     if (!button.isConnected) return;

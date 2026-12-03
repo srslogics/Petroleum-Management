@@ -438,6 +438,17 @@ test('owner controls work through desktop and mobile screens', async t => {
   if (await more.isVisible()) await more.click();
   await page.getByRole('button',{name:'Operations',exact:true}).click();
   await page.getByRole('heading',{name:'Operations',exact:true}).waitFor();
+  if (await more.isVisible()) await more.click();
+  await page.getByRole('button',{name:'Settings',exact:true}).click();
+  const editNozzle = page.getByRole('button',{name:'Edit nozzle P-01',exact:true});
+  await editNozzle.click();
+  const nozzleDialog = page.getByRole('dialog');
+  await nozzleDialog.getByRole('button',{name:'Remove nozzle',exact:true}).click();
+  await nozzleDialog.getByRole('heading',{name:'Remove P-01?',exact:true}).waitFor();
+  await nozzleDialog.getByRole('button',{name:'Remove nozzle',exact:true}).click();
+  await page.getByRole('status').getByText('P-01 removed.',{exact:true}).waitFor();
+  assert.equal(await editNozzle.count(),0);
+  assert.equal(await page.getByRole('button',{name:'Edit nozzle Diesel 1',exact:true}).count(),1);
   assert.deepEqual(errors,[]);
   completed = true;
 });

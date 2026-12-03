@@ -712,6 +712,25 @@ class WorkflowTest(unittest.TestCase):
                          (1, "Main Petrol", 110125))
         self.assertEqual(next_shift["nozzles"][0]["machine_name"], "M4")
 
+    def test_removing_nozzles_keeps_open_shift_and_report_readings(self):
+        self.login()
+        settings = "/api/owner/settings"
+        self.expect(200, settings, {"nozzle": {"code": "M2-P01", "fuel": "Petrol"}})
+        shift = self.expect(200, "/api/manager/shift", {"openings": {"1": 288, "2": 355, "3": 400}})
+        self.expect(404, "/api/manager/settings", {"remove_nozzle": 1})
+        self.expect(404, settings, {"remove_nozzle": 999})
+        for ident in (1, 2, 1):
+            self.expect(200, settings, {"remove_nozzle": ident})
+        active_codes = [n["code"] for n in self.expect(200, settings)["setup"]["nozzles"]]
+        self.assertEqual(active_codes, ["M2-P01"])
+        self.expect(200, f"/api/manager/shifts/{shift['id']}/submit",
+                    {"closings": {"1": 290, "2": 360, "3": 405}, "collections": {}, "counted": 0})
+        report = self.expect(200, f"/api/owner/shifts/{shift['id']}")
+        self.assertEqual([(n["code"], n["litres"]) for n in report["nozzles"]],
+                         [("P-01", 2000), ("D-01", 5000), ("M2-P01", 5000)])
+        next_shift = self.expect(200, "/api/manager/shift", {})
+        self.assertEqual([(n["code"], n["opening"]) for n in next_shift["nozzles"]], [("M2-P01", 405000)])
+
     def test_daily_report_payment_reconciliation_and_stock_carry_forward(self):
         self.login()
         first = self.expect(200, "/api/manager/shift", {"openings": {"1": "100", "2": "200"}})
