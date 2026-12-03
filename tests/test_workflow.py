@@ -412,6 +412,37 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual([n["opening"] for n in following], [110000, 210000])
         self.assertNotIn("opening_saved_by", following[0])
 
+    def test_managers_can_start_till_with_nozzles_pending(self):
+        self.login()
+        start = "/api/manager/shift"
+        shift = self.expect(200, start, {
+            "after_shift": None, "opening_changes": {"1": {"previous": None, "reading": 100}},
+            "opening_cash": 50, "allow_pending_openings": True,
+        })
+        self.assertEqual([n["opening"] for n in shift["nozzles"]], [100000, None])
+        root = f"/api/manager/shifts/{shift['id']}"
+        till = self.expect(200, root + "/tills")
+        self.assertEqual(till["mine"]["opening_cash"], 5000)
+
+        meters = f"/api/owner/shifts/{shift['id']}/meters"
+        self.expect(409, meters, {"version": 0, "closings": {"2": 202}})
+        self.expect(400, root + "/draft", {"version": 0, "data": {"values": {"closing_2": "202"}, "entries": {}}})
+        self.expect(200, root + "/draft", {"version": 0, "data": {"values": {"closing_1": "105"}, "entries": {}}})
+        closed = self.expect(200, root + "/tills", {"action": "close", "version": till["mine"]["version"],
+                                                   "opening_cash": 50, "counted": 50})
+        closing = {"closings": {"1": 105, "2": 202}, "collections": {},
+                   "draft_version": 1, "till_revision": closed["revision"]}
+        error = self.expect(409, root + "/submit", closing)
+        self.assertIn("D-01", error["error"])
+        self.expect(409, root + "/opening-readings", {"readings": {"1": 101}})
+        actual = self.expect(200, root + "/opening-readings", {"readings": {"2": 200}})
+        self.expect(200, root + "/opening-readings", {"readings": {"2": 200}})
+        self.assertEqual([(n["opening"], n["opening_saved_by"]) for n in actual["nozzles"]],
+                         [(100000, "Asha Patil"), (200000, "Asha Patil")])
+        report = self.expect(200, root + "/submit", closing)
+        self.assertEqual([n["litres"] for n in report["nozzles"]], [5000, 2000])
+        self.expect(409, root + "/opening-readings", {"readings": {"2": 201}})
+
     def test_independent_tills_lock_and_reconcile_one_station_shift(self):
         self.login()
         credentials = {"identifier": "9000000003", "password": "AnotherManagerPass!"}

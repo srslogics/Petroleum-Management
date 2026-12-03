@@ -388,7 +388,7 @@ function showManager(state, {openingCash = "0.00", unsaved = {}} = {}) {
   const editableIds = new Set(editable.map(nozzle => nozzle.id));
   const openingValue = nozzle => nozzle.opening === null ? "" : decimal(nozzle.opening, 1000);
   const afterShift = state.last?.id ?? null;
-  shell(`${heading("Station operations", "Open a shift", "Each manager can save the nozzles they check. Once the readings are ready, one manager opens the shift.")}
+  shell(`${heading("Station operations", "Open a shift", "Open the shift to start your till. Enter each nozzle’s opening reading before using that nozzle.")}
     ${lastSubmission ? `<div class="success" role="status">Shift #${lastSubmission.id} submitted by ${safe(lastSubmission.submitter)}.</div>` : ""}
     <form id="open-shift" class="work-grid">
       <section class="card">
@@ -449,7 +449,7 @@ function showManager(state, {openingCash = "0.00", unsaved = {}} = {}) {
     showManager(current, {openingCash: form.elements.opening_cash.value, unsaved: pending});
   };
   listen("join-open-shift", async () => {
-    if (!await join() && form.isConnected) throw Error("There is no open shift yet. Save your readings while the other managers check theirs.");
+    if (!await join() && form.isConnected) throw Error("There is no open shift yet. Tap Open shift if you’re starting now.");
   });
   listen("refresh-opening-readings", async () => {
     if (form.getAttribute("aria-busy") === "true") return;
@@ -473,7 +473,9 @@ function showManager(state, {openingCash = "0.00", unsaved = {}} = {}) {
         showReadings(current, opening_changes);
         showBusinessNotice("Readings saved for everyone on this shift.");
       } else {
-        const active = await api("/shift", {after_shift: afterShift, opening_changes, opening_cash: form.elements.opening_cash.value});
+        const active = await api("/shift", {
+          after_shift: afterShift, opening_changes, opening_cash: form.elements.opening_cash.value, allow_pending_openings: true,
+        });
         if (!form.isConnected) return;
         lastSubmission = undefined;
         showManagerEntry(active);
@@ -589,6 +591,10 @@ function updatePreview(form, active) {
     element.classList.toggle("discrepancy", discrepancy && value !== null && value !== 0);
   };
   for (const nozzle of active.nozzles) {
+    if (nozzle.opening === null) {
+      hasAllReadings = false;
+      continue;
+    }
     const closing = inputAmount(form, "closing_" + nozzle.id, 1000, true);
     const output = document.getElementById("sold-" + nozzle.id);
     if (closing === null) {
