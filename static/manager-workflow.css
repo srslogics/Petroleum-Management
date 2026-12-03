@@ -38,3 +38,11 @@
 .manager-review-table th:first-child { text-align:left; }
 @media(max-width:1100px) { .manager-entry-layout { grid-template-columns:minmax(0,1fr); } .manager-totals { position:static; } .manager-heading { align-items:flex-start; flex-direction:column; } .manager-draft { justify-items:start; } .manager-draft .workspace-actions { justify-content:flex-start; } }
 @media(max-width:600px) { .manager-heading { gap:12px; } .manager-entry-tabs { display:grid; grid-template-columns:1fr 1fr; } .manager-entry-tabs button { padding:10px 12px; } .manager-cash-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .manager-panel { padding:20px 16px; } }
+
+.manager-language-picker {
+  width: auto;
+  min-height: 44px;
+  max-width: 7rem;
+  padding: .35rem .45rem;
+  font: inherit;
+}

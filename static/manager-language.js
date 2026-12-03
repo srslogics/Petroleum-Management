@@ -1,0 +1,428 @@
+"use strict";
+
+// Each line is English | Hindi | Marathi. Form values and saved records stay unchanged.
+const managerPhrases = `
+Language|भाषा|भाषा
+Station Manager App|स्टेशन मैनेजर ऐप|स्टेशन मॅनेजर ॲप
+Daily operations|रोज़ का काम|रोजचे काम
+Station operations|स्टेशन का काम|स्टेशनचे काम
+My shift|मेरी शिफ्ट|माझी शिफ्ट
+Owner requests|मालिक के सवाल|मालकाचे प्रश्न
+Account security|खाते की सुरक्षा|खात्याची सुरक्षा
+Sign in|लॉग इन करें|लॉग इन करा
+Sign out|लॉग आउट करें|लॉग आउट करा
+Owner sign-in|मालिक का लॉग इन|मालकाचे लॉग इन
+Use the mobile number and password your owner gave you.|मालिक ने जो मोबाइल नंबर और पासवर्ड दिया है, उसे डालें।|मालकाने दिलेला मोबाइल नंबर आणि पासवर्ड टाका.
+Enter your account details to continue.|आगे जाने के लिए अपनी जानकारी डालें।|पुढे जाण्यासाठी तुमची माहिती टाका.
+Record readings, collections and deliveries.|मीटर की रीडिंग, पैसे और टैंकर की जानकारी भरें।|मीटर रीडिंग, पैसे आणि टँकरची माहिती भरा.
+Mobile number or email|मोबाइल नंबर या ईमेल|मोबाइल नंबर किंवा ईमेल
+Password|पासवर्ड|पासवर्ड
+Show password|पासवर्ड दिखाएँ|पासवर्ड दाखवा
+Hide password|पासवर्ड छिपाएँ|पासवर्ड लपवा
+Authenticator or recovery code|ऐप का कोड या बैकअप कोड|ॲपमधला कोड किंवा बॅकअप कोड
+Verify and sign in|कोड जाँचकर लॉग इन करें|कोड तपासून लॉग इन करा
+Verify your sign-in|लॉग इन का कोड डालें|लॉग इनचा कोड टाका
+Enter the six-digit code from your authenticator app, or use a recovery code.|ऐप का 6 अंकों का कोड या बैकअप कोड डालें।|ॲपमधला 6 अंकी कोड किंवा बॅकअप कोड टाका.
+Back to sign in|लॉग इन पर वापस जाएँ|लॉग इनवर परत जा
+Fill demo sign-in|डेमो की जानकारी भरें|डेमोची माहिती भरा
+Install app|ऐप इंस्टॉल करें|ॲप इन्स्टॉल करा
+Your station, one tap away|स्टेशन का ऐप होम स्क्रीन पर रखें|स्टेशनचे ॲप होम स्क्रीनवर ठेवा
+Done|हो गया|झाले
+Skip to main content|मुख्य हिस्से पर जाएँ|मुख्य भागावर जा
+Notifications|सूचनाएँ|सूचना
+Check what needs maintenance or is due to expire.|देखें किसकी सर्विस करनी है या किसकी तारीख खत्म होने वाली है।|कशाची सर्व्हिस करायची आहे किंवा कशाची मुदत संपत आहे ते पाहा.
+Checking reminders…|सूचनाएँ देख रहे हैं…|सूचना तपासत आहोत…
+Nothing is due right now.|अभी कुछ बाकी नहीं है।|सध्या काही बाकी नाही.
+Station item reminders|स्टेशन की याद दिलाने वाली सूचनाएँ|स्टेशनच्या आठवणी
+Maintenance due|सर्विस की तारीख|सर्व्हिसची तारीख
+Expiry|समाप्ति की तारीख|मुदत संपण्याची तारीख
+Maintenance|सर्विस|सर्व्हिस
+Overdue|तारीख निकल गई|तारीख उलटली
+Due soon|तारीख पास है|तारीख जवळ आली आहे
+Open a shift|शिफ्ट शुरू करें|शिफ्ट सुरू करा
+Open shift|शिफ्ट शुरू करें|शिफ्ट सुरू करा
+Join open shift|चल रही शिफ्ट में जुड़ें|चालू शिफ्टमध्ये सामील व्हा
+Tap Open shift to start your till. If someone has already started the shift, tap Join open shift.|अपना कैश बॉक्स शुरू करने के लिए शिफ्ट शुरू करें दबाएँ। शिफ्ट पहले से चल रही है तो उसमें जुड़ें।|तुमचा कॅश बॉक्स सुरू करण्यासाठी शिफ्ट सुरू करा दाबा. शिफ्ट आधीच चालू असेल तर त्यात सामील व्हा.
+Opening readings|शुरू की मीटर रीडिंग|सुरुवातीची मीटर रीडिंग
+Enter the meter reading for each nozzle you’ll use, before you sell fuel from it. You can add more readings after opening the shift.|जिस नोज़ल से तेल देना है, पहले उसकी रीडिंग भरें। बाकी रीडिंग बाद में भी भर सकते हैं।|ज्या नोझलमधून इंधन द्यायचे आहे, त्याचे रीडिंग आधी भरा. बाकी रीडिंग नंतरही भरू शकता.
+Check the readings shown, then tap Open shift.|रीडिंग देखें, फिर शिफ्ट शुरू करें दबाएँ।|रीडिंग तपासा, मग शिफ्ट सुरू करा दाबा.
+Opening reading (L)|शुरू की रीडिंग (लीटर)|सुरुवातीचे रीडिंग (लिटर)
+Enter meter reading|मीटर रीडिंग डालें|मीटर रीडिंग टाका
+Needs a reading|रीडिंग भरनी है|रीडिंग भरायचे आहे
+Carried forward|पिछली शिफ्ट की आखिरी रीडिंग|मागील शिफ्टचे शेवटचे रीडिंग
+Set by owner|मालिक ने भरा|मालकाने भरले
+Save readings|रीडिंग सेव करें|रीडिंग जतन करा
+Refresh readings|नई रीडिंग देखें|नवीन रीडिंग पाहा
+Selling rates|ईंधन की कीमत|इंधनाचा दर
+Petrol|पेट्रोल|पेट्रोल
+Diesel|डीज़ल|डिझेल
+Not set|अभी तय नहीं है|अजून ठरले नाही
+Waiting for fuel rates|ईंधन की कीमत भरनी है|इंधनाचा दर भरायचा आहे
+Ask the owner to set the selling rates in Station settings before you open the shift.|मालिक से कहें कि शिफ्ट शुरू करने से पहले ईंधन की कीमत भरें।|शिफ्ट सुरू करण्याआधी मालकाला इंधनाचा दर भरायला सांगा.
+Opening cash in your till (₹)|शुरू में कैश बॉक्स में पैसे (₹)|सुरुवातीला कॅश बॉक्समधील पैसे (₹)
+Count the cash already in your till. Enter 0 if it is empty.|कैश बॉक्स में रखे पैसे गिनकर भरें। खाली है तो 0 डालें।|कॅश बॉक्समधले पैसे मोजून भरा. रिकामा असेल तर 0 टाका.
+There is no open shift yet. Tap Open shift if you’re starting now.|अभी कोई शिफ्ट नहीं चल रही। काम शुरू कर रहे हैं तो शिफ्ट शुरू करें दबाएँ।|सध्या शिफ्ट चालू नाही. काम सुरू करत असाल तर शिफ्ट सुरू करा दाबा.
+Readings saved for everyone on this shift.|रीडिंग सेव हो गई। इस शिफ्ट के सभी मैनेजर इसे देख सकते हैं।|रीडिंग जतन झाले. या शिफ्टमधील सर्व मॅनेजर ते पाहू शकतात.
+Latest opening readings loaded.|नई रीडिंग दिख रही हैं।|नवीन रीडिंग दिसत आहेत.
+Shift entries|शिफ्ट की जानकारी|शिफ्टची माहिती
+Enter cash in My till. Tap My nozzles to choose the meters you work on.|पैसों की जानकारी मेरे कैश बॉक्स में भरें। अपने मीटर चुनने के लिए मेरे नोज़ल दबाएँ।|पैशांची माहिती माझा कॅश बॉक्समध्ये भरा. तुमचे मीटर निवडण्यासाठी माझे नोझल दाबा.
+Enter cash, UPI and card under Payments. Tap My nozzles to choose the meters you work on.|नकद, UPI और कार्ड की रकम भुगतान में भरें। अपने मीटर मेरे नोज़ल में चुनें।|रोख, UPI आणि कार्डची रक्कम पेमेंटमध्ये भरा. तुमचे मीटर माझे नोझलमध्ये निवडा.
+Load readings or payments|फ़ाइल से रीडिंग या भुगतान जोड़ें|फाइलमधून रीडिंग किंवा पेमेंट जोडा
+Read a receipt or delivery slip|रसीद या डिलीवरी पर्ची पढ़ें|पावती किंवा डिलिव्हरीची पर्ची वाचा
+Save now|अभी सेव करें|आता जतन करा
+Refresh shift|नई जानकारी देखें|नवीन माहिती पाहा
+Loading your saved entries…|सेव की हुई जानकारी खुल रही है…|जतन केलेली माहिती उघडत आहे…
+Nothing entered yet|अभी कुछ नहीं भरा है|अजून काही भरले नाही
+Loading…|खुल रहा है…|उघडत आहे…
+Working…|कृपया रुकें…|कृपया थांबा…
+Saving…|सेव हो रहा है…|जतन होत आहे…
+Saved|सेव हो गया|जतन झाले
+Saved entries are up to date.|सेव की हुई जानकारी नई है।|जतन केलेली माहिती अद्ययावत आहे.
+Unsaved changes|जानकारी अभी सेव नहीं हुई|माहिती अजून जतन झाली नाही
+Saved only on this screen. Keep it open and tap Save now when your internet is back.|जानकारी सिर्फ इस स्क्रीन पर है। स्क्रीन खुली रखें। इंटरनेट आने पर अभी सेव करें दबाएँ।|माहिती फक्त या स्क्रीनवर आहे. स्क्रीन उघडी ठेवा. इंटरनेट आल्यावर आता जतन करा दाबा.
+Someone else changed these entries. Note your numbers before loading the saved entries.|किसी और ने जानकारी बदली है। सेव की हुई जानकारी खोलने से पहले अपने नंबर लिख लें।|दुसऱ्या कोणीतरी माहिती बदलली आहे. जतन केलेली माहिती उघडण्याआधी तुमचे आकडे लिहून ठेवा.
+Load saved entries|सेव की हुई जानकारी खोलें|जतन केलेली माहिती उघडा
+Load saved entries?|सेव की हुई जानकारी खोलें?|जतन केलेली माहिती उघडायची?
+Meters & stock|मीटर और टैंक|मीटर आणि टाक्या
+Payments|भुगतान|पेमेंट
+Payments received|मिले हुए पैसे|मिळालेले पैसे
+Tanker delivery|टैंकर से आया ईंधन|टँकरमधून आलेले इंधन
+Shift notes|शिफ्ट की बातें|शिफ्टची नोंद
+Expenses|खर्च|खर्च
+Meter readings|मीटर रीडिंग|मीटर रीडिंग
+Choose your nozzles, then enter the meter reading before selling fuel and again when you finish.|अपने नोज़ल चुनें। ईंधन बेचने से पहले और काम खत्म होने पर मीटर रीडिंग भरें।|तुमचे नोझल निवडा. इंधन विकण्याआधी आणि काम संपल्यावर मीटर रीडिंग भरा.
+My nozzles|मेरे नोज़ल|माझे नोझल
+All nozzles shown|सभी नोज़ल दिख रहे हैं|सर्व नोझल दिसत आहेत
+Choose the nozzles you’re working on for this shift.|इस शिफ्ट में जिन नोज़ल पर काम करेंगे, उन्हें चुनें।|या शिफ्टमध्ये ज्या नोझलवर काम करणार आहात, ते निवडा.
+Choose My nozzles to show the meters you’re working on.|अपने मीटर देखने के लिए मेरे नोज़ल दबाएँ।|तुमचे मीटर पाहण्यासाठी माझे नोझल दाबा.
+Save my nozzles|नोज़ल सेव करें|नोझल जतन करा
+Add opening reading|शुरू की रीडिंग भरें|सुरुवातीचे रीडिंग भरा
+Save opening reading|शुरू की रीडिंग सेव करें|सुरुवातीचे रीडिंग जतन करा
+Enter the meter reading before selling fuel|ईंधन बेचने से पहले मीटर रीडिंग भरें|इंधन विकण्याआधी मीटर रीडिंग भरा
+Read the meter now and enter the number before you sell fuel from this nozzle.|इस नोज़ल से तेल देने से पहले मीटर का नंबर भरें।|या नोझलमधून इंधन देण्याआधी मीटरचा आकडा भरा.
+Fuel left in the tanks|टैंकों में बचा ईंधन|टाक्यांमध्ये उरलेले इंधन
+(optional)|(ज़रूरी नहीं)|(ऐच्छिक)
+Optional|ज़रूरी नहीं|ऐच्छिक
+If you checked the tanks at the end of the shift, enter the litres you measured.|शिफ्ट के आखिर में टैंक नापा है तो लीटर भरें।|शिफ्टच्या शेवटी टाकी मोजली असेल तर लिटर भरा.
+Enter the station’s UPI and card totals here. Enter each total once. Enter your cash in My till.|स्टेशन का कुल UPI और कार्ड भुगतान यहाँ एक बार भरें। नकद की जानकारी मेरे कैश बॉक्स में भरें।|स्टेशनचे एकूण UPI आणि कार्ड पेमेंट येथे एकदाच भरा. रोख रक्कम माझा कॅश बॉक्समध्ये भरा.
+Enter the total paid by cash, UPI and card during this shift.|इस शिफ्ट में नकद, UPI और कार्ड से मिले पैसे भरें।|या शिफ्टमधील रोख, UPI आणि कार्डने मिळालेले पैसे भरा.
+Payment references (optional)|भुगतान की रसीद या नंबर (ज़रूरी नहीं)|पेमेंटची पावती किंवा नंबर (ऐच्छिक)
+You can enter the totals above or list the payments below. If you list payments, the app adds them up for you.|ऊपर कुल रकम भरें या नीचे अलग-अलग भुगतान भरें। नीचे भरेंगे तो ऐप रकम जोड़ देगा।|वर एकूण रक्कम भरा किंवा खाली वेगवेगळे पेमेंट भरा. खाली भरल्यास ॲप त्यांची बेरीज करेल.
+Add UPI or card payments here.|UPI या कार्ड से मिले पैसे यहाँ भरें।|UPI किंवा कार्डने मिळालेले पैसे येथे भरा.
+Add cash, UPI or card payments here.|नकद, UPI या कार्ड से मिले पैसे यहाँ भरें।|रोख, UPI किंवा कार्डने मिळालेले पैसे येथे भरा.
+Did a tanker bring fuel?|क्या टैंकर से ईंधन आया?|टँकरमधून इंधन आले का?
+If you received a tanker, enter the litres it delivered. Enter it once for the station. If no tanker came, leave this blank.|टैंकर आया तो कितने लीटर मिले, एक बार भरें। टैंकर नहीं आया तो खाली छोड़ें।|टँकर आला असेल तर किती लिटर मिळाले ते एकदाच भरा. टँकर आला नसेल तर रिकामे सोडा.
+Leave blank if none|नहीं मिला तो खाली छोड़ें|मिळाले नसेल तर रिकामे सोडा
+Add supplier or delivery slip details (optional)|सप्लायर या डिलीवरी पर्ची की जानकारी (ज़रूरी नहीं)|पुरवठादार किंवा डिलिव्हरीच्या पर्चीची माहिती (ऐच्छिक)
+If you add delivery details here, the app adds the litres for you.|डिलीवरी की जानकारी यहाँ भरेंगे तो ऐप लीटर जोड़ देगा।|डिलिव्हरीची माहिती येथे भरल्यास ॲप लिटरची बेरीज करेल.
+Add tanker delivery|टैंकर की जानकारी जोड़ें|टँकरची माहिती जोडा
+Fuel delivery|ईंधन की डिलीवरी|इंधनाची डिलिव्हरी
+Supplier / tanker|सप्लायर / टैंकर|पुरवठादार / टँकर
+Invoice / challan number|बिल / चालान नंबर|बिल / चलन क्रमांक
+Quantity (L)|मात्रा (लीटर)|प्रमाण (लिटर)
+Fuel|ईंधन|इंधन
+Payment|भुगतान|पेमेंट
+Payment method|भुगतान का तरीका|पेमेंटचा प्रकार
+Cash|नकद|रोख
+Card|कार्ड|कार्ड
+Amount (₹)|रकम (₹)|रक्कम (₹)
+Receipt / transaction reference|रसीद / भुगतान नंबर|पावती / पेमेंट क्रमांक
+Paid to|किसे पैसे दिए|कोणाला पैसे दिले
+Expense description|पैसे किस काम पर खर्च हुए|पैसे कशासाठी खर्च झाले
+Notes|नोट|नोंद
+Add entry|जानकारी जोड़ें|माहिती जोडा
+Remove entry|यह जानकारी हटाएँ|ही माहिती काढा
+My till|मेरा कैश बॉक्स|माझा कॅश बॉक्स
+Open your till|अपना कैश बॉक्स शुरू करें|तुमचा कॅश बॉक्स सुरू करा
+Your till is open.|आपका कैश बॉक्स शुरू है।|तुमचा कॅश बॉक्स सुरू आहे.
+Your till is closed.|आपका कैश बॉक्स बंद है।|तुमचा कॅश बॉक्स बंद आहे.
+All tills are closed.|सभी कैश बॉक्स बंद हैं।|सर्व कॅश बॉक्स बंद आहेत.
+Open your till when you start handling cash.|नकद लेने से पहले अपना कैश बॉक्स शुरू करें।|रोख पैसे घेण्याआधी तुमचा कॅश बॉक्स सुरू करा.
+Open till|कैश बॉक्स शुरू करें|कॅश बॉक्स सुरू करा
+Save till|कैश की जानकारी सेव करें|रोख रक्कम जतन करा
+Close till|कैश बॉक्स बंद करें|कॅश बॉक्स बंद करा
+Reopen till|कैश बॉक्स फिर खोलें|कॅश बॉक्स पुन्हा उघडा
+Opening cash|शुरू में नकद|सुरुवातीची रोख
+Cash collected|नकद मिला|मिळालेली रोख
+Till expenses|नकद खर्च|रोख खर्च
+Closing cash count|आखिर में गिने पैसे|शेवटी मोजलेली रोख
+Counted cash|गिने हुए पैसे|मोजलेली रोख
+Actual cash counted (₹)|गिने हुए पैसे (₹)|मोजलेली रोख (₹)
+Expected cash|कितना नकद होना चाहिए|किती रोख असायला हवी
+Difference|फ़र्क|फरक
+Cash difference|नकद में फ़र्क|रोख रकमेतील फरक
+Count cash|नकद गिनें|रोख मोजा
+Count notes and coins|नोट और सिक्के गिनें|नोटा आणि नाणी मोजा
+Enter how many notes or coins you have of each value. The app adds them up.|हर तरह के नोट या सिक्के कितने हैं, भरें। ऐप रकम जोड़ देगा।|प्रत्येक प्रकारच्या नोटा किंवा नाणी किती आहेत ते भरा. ॲप रक्कम जोडेल.
+Other cash (₹)|बाकी नकद (₹)|बाकी रोख (₹)
+Use counted total|गिनी हुई रकम भरें|मोजलेली रक्कम भरा
+Count the cash in your till when you start. At the end, count all the cash in the till again, including the cash you started with.|शुरू में कैश बॉक्स के पैसे गिनें। आखिर में बॉक्स के सारे पैसे गिनें। शुरू के पैसे भी इसमें शामिल हैं।|सुरुवातीला कॅश बॉक्समधले पैसे मोजा. शेवटी बॉक्समधले सर्व पैसे पुन्हा मोजा. त्यात सुरुवातीचे पैसेही येतात.
+Cash payment and expense details (optional)|नकद भुगतान और खर्च की जानकारी (ज़रूरी नहीं)|रोख पेमेंट आणि खर्चाची माहिती (ऐच्छिक)
+Expense note (optional)|खर्च का नोट (ज़रूरी नहीं)|खर्चाची नोंद (ऐच्छिक)
+Cash batches|अलग-अलग नकद भुगतान|वेगवेगळे रोख पेमेंट
+Till expense entries|नकद खर्च की जानकारी|रोख खर्चाची माहिती
+List cash payments here if you want the app to add them up.|अलग-अलग नकद भुगतान यहाँ भरें। ऐप जोड़ देगा।|वेगवेगळे रोख पेमेंट येथे भरा. ॲप बेरीज करेल.
+List money spent from this till if you want the app to add it up.|इस कैश बॉक्स से किए खर्च यहाँ भरें। ऐप जोड़ देगा।|या कॅश बॉक्समधून केलेले खर्च येथे भरा. ॲप बेरीज करेल.
+Tap Save till to keep these changes. Tap Close till when you’re done for the shift.|बदलाव रखने के लिए कैश की जानकारी सेव करें। काम खत्म हो तो कैश बॉक्स बंद करें।|बदल जतन करण्यासाठी रोख रक्कम जतन करा दाबा. काम संपल्यावर कॅश बॉक्स बंद करा.
+Count the cash in your till and enter the amount. Enter 0 if the till is empty.|कैश बॉक्स में पैसे गिनकर भरें। खाली है तो 0 डालें।|कॅश बॉक्समधले पैसे मोजून भरा. रिकामा असेल तर 0 टाका.
+Shift note (optional)|शिफ्ट का नोट (ज़रूरी नहीं)|शिफ्टची नोंद (ऐच्छिक)
+Tell the owner about anything that needs attention|मालिक को ज़रूरी बात बताएँ|मालकाला महत्त्वाची गोष्ट सांगा
+Shift totals|शिफ्ट का हिसाब|शिफ्टचा हिशोब
+Sales from the meters|मीटर के हिसाब से बिक्री|मीटरप्रमाणे विक्री
+Cash + UPI + card|नकद + UPI + कार्ड|रोख + UPI + कार्ड
+Payments minus sales|मिले पैसे घटा बिक्री|मिळालेले पैसे वजा विक्री
+The owner records fuel given on credit and checks any difference.|मालिक उधार की बिक्री लिखते हैं और फ़र्क देखते हैं।|मालक उधारीची विक्री नोंदवतात आणि फरक तपासतात.
+Cash you counted minus expected cash|गिने हुए पैसे घटा जितने होने चाहिए|मोजलेले पैसे वजा असायला हवी ती रक्कम
+Review entries|जानकारी जाँचें|माहिती तपासा
+Tap Review entries to check your work before sending it.|मालिक को भेजने से पहले जानकारी जाँचें दबाएँ।|मालकाला पाठवण्याआधी माहिती तपासा दाबा.
+Review shift entries|शिफ्ट की जानकारी जाँचें|शिफ्टची माहिती तपासा
+Nozzle|नोज़ल|नोझल
+Opening|शुरू में|सुरुवातीला
+Closing|आखिर में|शेवटी
+Back to entries|जानकारी पर लौटें|माहितीवर परत जा
+Submit shift closing|शिफ्ट बंद करके भेजें|शिफ्ट बंद करून पाठवा
+Tap Submit shift closing when the numbers are right. This sends the shift to the owner and closes it.|नंबर सही हों तो शिफ्ट बंद करके भेजें दबाएँ। जानकारी मालिक के पास जाएगी।|आकडे बरोबर असतील तर शिफ्ट बंद करून पाठवा दाबा. माहिती मालकाकडे जाईल.
+If the owner asks about a shift, read the question and send your answer below.|मालिक ने शिफ्ट के बारे में पूछा है तो सवाल पढ़ें और नीचे जवाब भेजें।|मालकाने शिफ्टबद्दल विचारले असेल तर प्रश्न वाचा आणि खाली उत्तर पाठवा.
+If the owner has a question about a shift, you’ll see it here.|शिफ्ट के बारे में मालिक का सवाल यहाँ दिखेगा।|शिफ्टबद्दल मालकाचा प्रश्न येथे दिसेल.
+No requests from the owner|अभी मालिक का कोई सवाल नहीं है|सध्या मालकाचा प्रश्न नाही
+Your answer and any corrected numbers|अपना जवाब और सही नंबर|तुमचे उत्तर आणि दुरुस्त आकडे
+Send answer|जवाब भेजें|उत्तर पाठवा
+Please reply|जवाब दें|उत्तर द्या
+Awaiting owner|मालिक के जवाब का इंतज़ार|मालकाच्या उत्तराची वाट पाहत आहे
+Closed|बंद|बंद
+Open|चालू|चालू
+On|चालू|चालू
+Off|बंद|बंद
+Use an app like Google Authenticator to get a code when you sign in.|लॉग इन का कोड पाने के लिए Google Authenticator जैसा ऐप इस्तेमाल करें।|लॉग इनचा कोड मिळवण्यासाठी Google Authenticator सारखे ॲप वापरा.
+Two-step verification|लॉग इन की दोहरी सुरक्षा|लॉग इनची दोन टप्प्यांची सुरक्षा
+Enter your password to set up or turn off sign-in codes.|लॉग इन कोड चालू या बंद करने के लिए पासवर्ड डालें।|लॉग इनचे कोड सुरू किंवा बंद करण्यासाठी पासवर्ड टाका.
+Current password|अभी का पासवर्ड|सध्याचा पासवर्ड
+Set up authenticator|लॉग इन कोड चालू करें|लॉग इनचे कोड सुरू करा
+Turn off verification|लॉग इन कोड बंद करें|लॉग इनचे कोड बंद करा
+Ask the owner to help set this up.|इसे चालू करने के लिए मालिक से मदद लें।|हे सुरू करण्यासाठी मालकाची मदत घ्या.
+Authenticator setup is unavailable|अभी लॉग इन कोड चालू नहीं कर सकते|सध्या लॉग इनचे कोड सुरू करता येत नाहीत
+Scan the QR code|QR कोड स्कैन करें|QR कोड स्कॅन करा
+Keep this code private.|यह कोड किसी को न दें।|हा कोड कोणालाही देऊ नका.
+Use a setup key|सेटअप की इस्तेमाल करें|सेटअप की वापरा
+Setup key|सेटअप की|सेटअप की
+Copy key|की कॉपी करें|की कॉपी करा
+Copied|कॉपी हो गया|कॉपी झाली
+Enter the 6-digit code you see in the app|ऐप में दिख रहे 6 अंकों का कोड डालें|ॲपमध्ये दिसणारा 6 अंकी कोड टाका
+Six-digit code|6 अंकों का कोड|6 अंकी कोड
+Turn on verification|सुरक्षा चालू करें|सुरक्षा सुरू करा
+Save your recovery codes|बैकअप कोड संभालकर रखें|बॅकअप कोड जपून ठेवा
+Recovery codes|बैकअप कोड|बॅकअप कोड
+I saved my codes. Sign in|कोड रख लिए। लॉग इन करें|कोड जपून ठेवले. लॉग इन करा
+Read a document|रसीद या पर्ची पढ़ें|पावती किंवा पर्ची वाचा
+Document type|फ़ाइल में क्या है?|फाइलमध्ये काय आहे?
+Fuel delivery challan|ईंधन का चालान|इंधनाचे चलन
+Till expense receipt|नकद खर्च की रसीद|रोख खर्चाची पावती
+Choose a photo or PDF|फ़ोटो या PDF चुनें|फोटो किंवा PDF निवडा
+Or paste document text|या पर्ची का लिखा हुआ हिस्सा पेस्ट करें|किंवा पर्चीतील मजकूर पेस्ट करा
+Paste document text|पर्ची का लिखा हुआ हिस्सा पेस्ट करें|पर्चीतील मजकूर पेस्ट करा
+Extract for review|फ़ाइल पढ़ें और जानकारी दिखाएँ|फाइल वाचा आणि माहिती दाखवा
+Check the numbers against the receipt or delivery slip before saving.|सेव करने से पहले नंबर पर्ची से मिलाएँ।|जतन करण्याआधी आकडे पर्चीशी जुळतात का तपासा.
+Check the numbers against the file. Fill in any blanks before saving.|फ़ाइल से नंबर मिलाएँ। खाली जगह भरकर सेव करें।|आकडे फाइलशी तपासा. जतन करण्याआधी रिकाम्या जागा भरा.
+Review extracted expense|रसीद का खर्च जाँचें|पावतीचा खर्च तपासा
+Review extracted delivery|डिलीवरी की जानकारी जाँचें|डिलिव्हरीची माहिती तपासा
+Reference|रसीद या पर्ची नंबर|पावती किंवा पर्ची क्रमांक
+Description|किस बात की पर्ची है?|पर्ची कशाची आहे?
+Add to My till|मेरे कैश बॉक्स में जोड़ें|माझा कॅश बॉक्समध्ये जोडा
+Add to shift draft|शिफ्ट में जोड़ें|शिफ्टमध्ये जोडा
+Import figures|फ़ाइल से जानकारी जोड़ें|फाइलमधून माहिती जोडा
+Import shift figures|शिफ्ट की फ़ाइल जोड़ें|शिफ्टची फाइल जोडा
+Import CSV file|CSV फ़ाइल जोड़ें|CSV फाइल जोडा
+Import type|फ़ाइल में क्या है?|फाइलमध्ये काय आहे?
+Nozzle meter readings|नोज़ल की मीटर रीडिंग|नोझलचे मीटर रीडिंग
+Cash / UPI / card collections|नकद / UPI / कार्ड से मिले पैसे|रोख / UPI / कार्डने मिळालेले पैसे
+Date format|तारीख लिखने का तरीका|तारीख लिहिण्याची पद्धत
+Or paste CSV|या CSV का लिखा हुआ हिस्सा पेस्ट करें|किंवा CSV मधला मजकूर पेस्ट करा
+Download CSV template|CSV का नमूना डाउनलोड करें|CSV चा नमुना डाउनलोड करा
+Match the file columns (optional)|फ़ाइल के कॉलम मिलाएँ (ज़रूरी नहीं)|फाइलचे कॉलम जुळवा (ऐच्छिक)
+Match for me|अपने आप मिलाएँ|आपोआप जुळवा
+Preview import|पहले जानकारी देखें|आधी माहिती पाहा
+Confirm import|फ़ाइल की जानकारी जोड़ें|फाइलची माहिती जोडा
+Select all available rows|सभी लाइनें चुनें|सर्व ओळी निवडा
+Add selected figures to shift|चुनी हुई जानकारी शिफ्ट में जोड़ें|निवडलेली माहिती शिफ्टमध्ये जोडा
+No figures available for this shift|इस शिफ्ट की कोई फ़ाइल नहीं है|या शिफ्टची फाइल उपलब्ध नाही
+Close dialog|यह विंडो बंद करें|ही विंडो बंद करा
+Try again|फिर कोशिश करें|पुन्हा प्रयत्न करा
+Connect to your station|इंटरनेट से जुड़ें|इंटरनेटशी जोडा
+Turn on Wi-Fi or mobile data and tap Try again. If you were sending the shift to the owner, check whether it went through before trying again.|Wi-Fi या मोबाइल डेटा चालू करें और फिर कोशिश करें दबाएँ। शिफ्ट भेज रहे थे तो दोबारा भेजने से पहले देखें कि वह भेजी गई या नहीं।|Wi-Fi किंवा मोबाइल डेटा सुरू करून पुन्हा प्रयत्न करा दाबा. शिफ्ट पाठवत असाल तर पुन्हा पाठवण्याआधी ती गेली का ते पाहा.
+This tab has unsaved till entries.|इस स्क्रीन पर कैश की जानकारी अभी सेव नहीं हुई है।|या स्क्रीनवरची रोख रक्कम अजून जतन झाली नाही.
+Checking tills…|कैश बॉक्स देख रहे हैं…|कॅश बॉक्स तपासत आहोत…
+Unsaved entries restored from this tab.|इस स्क्रीन की बाकी जानकारी वापस आ गई है।|या स्क्रीनवरची न जतन केलेली माहिती परत आली आहे.
+All dates|सभी तारीखें|सर्व तारखा
+Number of rows|लाइनों की गिनती|ओळींची संख्या
+CSV file|CSV फ़ाइल|CSV फाइल
+Your session has expired. Sign in again.|आपका लॉग इन खत्म हो गया है। फिर लॉग इन करें।|तुमचे लॉग इन संपले आहे. पुन्हा लॉग इन करा.
+Sign-in details are incorrect.|मोबाइल नंबर या पासवर्ड सही नहीं है।|मोबाइल नंबर किंवा पासवर्ड चुकीचा आहे.
+Could not reach Tuljai Petroleum. Check your connection and try again.|इंटरनेट कनेक्शन देखें और फिर कोशिश करें।|इंटरनेट तपासा आणि पुन्हा प्रयत्न करा.
+Check these numbers. If something is wrong, tap Back to entries.|नंबर जाँचें। कुछ गलत है तो जानकारी पर लौटें दबाएँ।|आकडे तपासा. काही चुकले असेल तर माहितीवर परत जा दाबा.
+Request|सवाल|प्रश्न
+Manager response|मैनेजर का जवाब|मॅनेजरचे उत्तर
+Owner resolution|मालिक का जवाब|मालकाचे उत्तर
+Install Tuljai Petroleum|Tuljai Petroleum ऐप इंस्टॉल करें|Tuljai Petroleum ॲप इन्स्टॉल करा
+Open this app in Safari. Tap Share, then Add to Home Screen, then Add. You can open the app from its new icon.|Safari में ऐप खोलें। Share, फिर Add to Home Screen और फिर Add दबाएँ। होम स्क्रीन पर नए निशान से ऐप खोलें।|Safari मध्ये ॲप उघडा. Share, मग Add to Home Screen आणि Add दाबा. होम स्क्रीनवरील नवीन चिन्हातून ॲप उघडा.
+Open your browser menu and tap Install app or Add to Home screen. If you can’t see either option, try opening this page in Chrome.|ब्राउज़र का मेन्यू खोलें। Install app या Add to Home screen दबाएँ। ये विकल्प न दिखें तो यह पेज Chrome में खोलें।|ब्राउझरचा मेनू उघडा. Install app किंवा Add to Home screen दाबा. हे पर्याय दिसत नसतील तर हे पान Chrome मध्ये उघडा.
+Offline · Reconnect before saving changes. Keep this page open to retain your entries.|इंटरनेट बंद है। जानकारी सेव करने के लिए इंटरनेट चालू करें। तब तक यह पेज खुला रखें।|इंटरनेट बंद आहे. माहिती जतन करण्यासाठी इंटरनेट सुरू करा. तोपर्यंत हे पान उघडे ठेवा.
+Loading Tuljai Petroleum…|Tuljai Petroleum खुल रहा है…|Tuljai Petroleum उघडत आहे…
+Scan a QR code|Scan a QR code (QR कोड स्कैन करें)|Scan a QR code (QR कोड स्कॅन करा)
+Open Google Authenticator on your phone, tap + and choose|फ़ोन में Google Authenticator खोलें। + दबाएँ और यह विकल्प चुनें|फोनवर Google Authenticator उघडा. + दाबा आणि हा पर्याय निवडा
+. Keep this code private.|। यह कोड किसी को न दें।|. हा कोड कोणालाही देऊ नका.
+On the same phone, tap Copy key. In Google Authenticator, tap +, then Enter a setup key. Paste it and name the account Tuljai Petroleum. Choose Time based if asked.|इसी फ़ोन पर की कॉपी करें दबाएँ। Google Authenticator में + दबाएँ और Enter a setup key चुनें। की पेस्ट करें और खाते का नाम Tuljai Petroleum रखें। पूछा जाए तो Time based चुनें।|याच फोनवर की कॉपी करा दाबा. Google Authenticator मध्ये + दाबा आणि Enter a setup key निवडा. की पेस्ट करा आणि खात्याचे नाव Tuljai Petroleum ठेवा. विचारल्यास Time based निवडा.
+Keep these somewhere private. If you lose access to Google Authenticator, use one of these codes to sign in. Each code works once.|ये कोड सुरक्षित रखें। Google Authenticator न खुले तो इनमें से एक कोड से लॉग इन करें। हर कोड एक बार काम करता है।|हे कोड सुरक्षित ठेवा. Google Authenticator वापरता आले नाही तर यापैकी एक कोड वापरून लॉग इन करा. प्रत्येक कोड एकदाच वापरता येतो.
+Close cash counter|नकद गिनने की विंडो बंद करें|रोख मोजण्याची विंडो बंद करा
+This shift may have been submitted. Use Refresh shift to check.|हो सकता है शिफ्ट भेजी जा चुकी हो। जाँचने के लिए नई जानकारी देखें दबाएँ।|शिफ्ट पाठवली गेली असू शकते. तपासण्यासाठी नवीन माहिती पाहा दाबा.
+The previous shift has already been submitted.|पिछली शिफ्ट भेजी जा चुकी है।|मागील शिफ्ट पाठवली आहे.
+Restored unsaved entries from this tab|इस स्क्रीन की बाकी जानकारी वापस आ गई है|या स्क्रीनवरची न जतन केलेली माहिती परत आली आहे
+Other nozzles still need opening readings before the station shift can be submitted.|शिफ्ट भेजने से पहले बाकी नोज़ल की शुरू की रीडिंग भरें।|शिफ्ट पाठवण्याआधी बाकी नोझलचे सुरुवातीचे रीडिंग भरा.
+Other nozzles still need valid closing readings before the station shift can be submitted.|शिफ्ट भेजने से पहले बाकी नोज़ल की सही आखिरी रीडिंग भरें।|शिफ्ट पाठवण्याआधी बाकी नोझलचे योग्य शेवटचे रीडिंग भरा.
+Entry sections|जानकारी भरने के हिस्से|माहिती भरण्याचे भाग
+Record only expenses paid from this shift’s cash.|सिर्फ़ इस शिफ्ट के नकद से किया गया खर्च लिखें।|फक्त या शिफ्टच्या रोख रकमेतून झालेला खर्च लिहा.
+Individual expenses (optional)|अलग-अलग खर्च (ज़रूरी नहीं)|वेगवेगळे खर्च (ऐच्छिक)
+Expense note|खर्च किस बात का है?|खर्च कशासाठी केला?
+Check or write down your unsaved figures first. Loading the saved entries replaces the edits on this page.|जो नंबर अभी सेव नहीं हैं, उन्हें पहले देखें या लिख लें। सेव की हुई जानकारी खोलने पर इस पेज के बदलाव हट जाएँगे।|जतन न केलेले आकडे आधी तपासा किंवा लिहून ठेवा. जतन केलेली माहिती उघडल्यावर या पानावरील बदल मिटतील.
+Load unsaved entries from this tab|इस स्क्रीन पर पहले भरी जानकारी वापस लाएँ|या स्क्रीनवर आधी भरलेली माहिती परत आणा
+Discard unsaved till entries|कैश की जानकारी हटाएँ जो अभी सेव नहीं हुई|जतन न केलेली रोख माहिती काढा
+Reference ·|पर्ची नंबर ·|पर्ची क्रमांक ·
+Manager’s shift notes|शिफ्ट के नोट|शिफ्टच्या नोंदी
+Authenticator setup QR code|लॉग इन कोड चालू करने वाला QR कोड|लॉग इनचे कोड सुरू करण्यासाठी QR कोड
+Wait for your authenticator to show a new code before signing in again.|ऐप में नया कोड दिखने पर फिर लॉग इन करें।|ॲपमध्ये नवीन कोड दिसल्यावर पुन्हा लॉग इन करा.
+`;
+
+const managerTranslations = new Map(managerPhrases.trim().split("\n").map(line => {
+  const [en, hi, mr] = line.split("|");
+  return [en, {en, hi, mr}];
+}));
+const managerPatterns = [
+  [/^(.+) · (Petrol|Diesel)$/, "$1 · $2", "$1 · $2", 2],
+  [/^(₹[\d,]+) × quantity$/, "$1 के नोट या सिक्के", "$1 च्या नोटा किंवा नाणी"],
+  [/^Saved entries loaded · (.+)$/, "सेव की हुई जानकारी खुल गई · $1", "जतन केलेली माहिती उघडली · $1"],
+  [/^Shift #(\d+) submitted by (.+)\.$/, "$2 ने शिफ्ट #$1 भेजी।", "$2 यांनी शिफ्ट #$1 पाठवली."],
+  [/^(\d+) nozzles$/, "$1 नोज़ल", "$1 नोझल"],
+  [/^(\d+) selected$/, "$1 चुने गए", "$1 निवडले"],
+  [/^(.+) closing reading \(L\)$/, "$1 आखिरी रीडिंग (लीटर)", "$1 शेवटचे रीडिंग (लिटर)"],
+  [/^Add (.+) opening reading$/, "$1 की शुरू की रीडिंग भरें", "$1 चे सुरुवातीचे रीडिंग भरा"],
+  [/^(.+) opening reading$/, "$1 की शुरू की रीडिंग", "$1 चे सुरुवातीचे रीडिंग"],
+  [/^(Petrol|Diesel) left in tank \(litres\)$/, "टैंक में बचा $1 (लीटर)", "टाकीत उरलेले $1 (लिटर)", 1],
+  [/^(Petrol|Diesel) received \(litres\)$/, "मिला $1 (लीटर)", "मिळालेले $1 (लिटर)", 1],
+  [/^(Cash|UPI|Card) collected \(₹\)$/, "$1 से मिले पैसे (₹)", "$1 ने मिळालेले पैसे (₹)", 1],
+
+  [/^Opening (.+) · (.+)$/, "शुरू में $1 · $2", "सुरुवातीला $1 · $2"],
+  [/^Sold (.+)$/, "बिका $1", "विक्री $1"],
+  [/^Saved by (.+)$/, "$1 ने सेव किया", "$1 यांनी जतन केले"],
+  [/^Saved (.+)$/, "सेव हुआ $1", "जतन झाले $1"],
+  [/^Shift #(\d+)(.*)$/, "शिफ्ट #$1$2", "शिफ्ट #$1$2"],
+  [/^(\d+) tills? open for this shift\.(.*)$/, "$1 कैश बॉक्स खुले हैं।$2", "$1 कॅश बॉक्स चालू आहेत.$2"],
+  [/^Close every open till before submitting\.(.*)$/, "भेजने से पहले सभी कैश बॉक्स बंद करें।$1", "पाठवण्याआधी सर्व कॅश बॉक्स बंद करा.$1"],
+];
+
+let managerButtonMarkup = button => button.innerHTML;
+
+(() => {
+  if (location.pathname !== "/manager") return;
+  const originals = new WeakMap();
+  const attributes = new WeakMap();
+  managerButtonMarkup = button => {
+    const clone = button.cloneNode(true);
+    const original = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+    const copy = document.createTreeWalker(clone, NodeFilter.SHOW_TEXT);
+    while (original.nextNode() && copy.nextNode()) {
+      copy.currentNode.data = originals.get(original.currentNode) ?? original.currentNode.data;
+    }
+    return clone.innerHTML;
+  };
+  const excluded = "script,style,textarea,[data-manager-language],[translate=no],.account-name,.account-avatar,.header-station";
+  let language = "en";
+  try { language = localStorage.getItem("tuljai-manager-language") || "en"; } catch {}
+  if (!["en", "hi", "mr"].includes(language)) language = "en";
+  document.documentElement.lang = language;
+
+  function translate(source) {
+    const text = source.trim();
+    if (!text || language === "en") return source;
+    let translated = managerTranslations.get(text)?.[language];
+    if (!translated) {
+      for (const [pattern, hi, mr, labelGroup] of managerPatterns) {
+        const match = pattern.exec(text);
+        if (!match) continue;
+        const template = language === "hi" ? hi : mr;
+        translated = template.replace(/\$(\d+)/g, (_, group) => {
+          const fragment = match[group];
+          return Number(group) === labelGroup ? managerTranslations.get(fragment)?.[language] ?? fragment : fragment;
+        });
+        break;
+      }
+    }
+    if (!translated && text.endsWith(" (₹)")) {
+      const label = managerTranslations.get(text.slice(0, -4))?.[language];
+      if (label) translated = label + " (₹)";
+    }
+    return translated ? source.replace(text, () => translated) : source;
+  }
+
+  function label(node) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      if (!node.parentElement || node.parentElement.closest(excluded)) return;
+      const original = originals.get(node) ?? node.data;
+      originals.set(node, original);
+      const translated = translate(original);
+      if (translated !== original && node.parentElement instanceof HTMLOptionElement && !node.parentElement.hasAttribute("value")) {
+        node.parentElement.value = node.parentElement.value;
+      }
+      if (node.data !== translated) node.data = translated;
+      return;
+    }
+    if (!(node instanceof Element) || node.closest(excluded)) return;
+    const saved = attributes.get(node) ?? {};
+    for (const key of ["aria-label", "title", "placeholder"]) {
+      const current = node.getAttribute(key);
+      if (current === null) continue;
+      const original = saved[key]?.translated === current ? saved[key].original : current;
+      const translated = translate(original);
+      saved[key] = {original, translated};
+      if (translated !== current) node.setAttribute(key, translated);
+    }
+    attributes.set(node, saved);
+  }
+
+  function walk(root) {
+    label(root);
+    if (!(root instanceof Element)) return;
+    if (root.matches("[data-manager-language]")) root.value = language;
+    const nodes = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    while (nodes.nextNode()) label(nodes.currentNode);
+    for (const select of root.querySelectorAll("[data-manager-language]")) select.value = language;
+  }
+
+  const settings = {subtree:true, childList:true, characterData:true, attributes:true,
+    attributeFilter:["aria-label", "title", "placeholder"]};
+  const observer = new MutationObserver(records => {
+    observer.disconnect();
+    try {
+      for (const record of records) {
+        if (record.type === "attributes") label(record.target);
+        else if (record.type === "characterData") {
+          originals.delete(record.target);
+          label(record.target);
+        } else for (const added of record.addedNodes) walk(added);
+      }
+    } finally {
+      observer.observe(document.body, settings);
+    }
+  });
+
+  walk(document.body);
+  observer.observe(document.body, settings);
+  document.body.addEventListener("change", event => {
+    if (!event.target.matches("[data-manager-language]")) return;
+    const pending = observer.takeRecords();
+    for (const record of pending) if (record.type === "characterData") originals.delete(record.target);
+    language = event.target.value;
+    try { localStorage.setItem("tuljai-manager-language", language); } catch {}
+    document.documentElement.lang = language;
+    observer.disconnect();
+    try { walk(document.body); } finally { observer.observe(document.body, settings); }
+  });
+})();

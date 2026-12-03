@@ -105,11 +105,11 @@ function recordedEntries(entries, shiftNote = "") {
     tables.push(`<section class="card"><h2>${title}</h2><div class="recorded-entries">${rows.map(row => `<div>
       <strong>${category === "deliveries" ? safe(row.fuel) + " · " + volume(row.quantity) :
         (category === "payments" ? safe(methodNames[row.method]) + " · " : "") + money(row.amount)}</strong>
-      ${row.party ? `<p>${safe(row.party)}</p>` : ""}
-      ${row.reference ? `<p>Reference · ${safe(row.reference)}</p>` : ""}
-      ${row.note ? `<p class="review-note">${safe(row.note)}</p>` : ""}
+      ${row.party ? `<p translate="no">${safe(row.party)}</p>` : ""}
+      ${row.reference ? `<p>Reference · <span translate="no">${safe(row.reference)}</span></p>` : ""}
+      ${row.note ? `<p class="review-note" translate="no">${safe(row.note)}</p>` : ""}
     </div>`).join("")}</div></section>`);
   }
-  if (shiftNote) tables.push(`<section class="card"><h2>Manager’s shift notes</h2><p class="review-note">${safe(shiftNote)}</p></section>`);
+  if (shiftNote) tables.push(`<section class="card"><h2>Manager’s shift notes</h2><p class="review-note" translate="no">${safe(shiftNote)}</p></section>`);
   return tables.join("");
 }

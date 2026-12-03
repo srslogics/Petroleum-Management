@@ -92,9 +92,16 @@ function authPage(content) {
     <div class="auth-content">${content}</div>
     <footer class="auth-footer">
       <a href="/${owner ? "manager" : "owner"}">${owner ? "Manager sign-in" : "Owner sign-in"}</a>
+      ${managerLanguagePicker()}
       <div id="auth-install"></div>
     </footer>
   </div>`;
+}
+
+function managerLanguagePicker() {
+  return role === "manager" ? `<select class="manager-language-picker" data-manager-language aria-label="Language / भाषा">
+    <option value="en">English</option><option value="hi" lang="hi">हिन्दी</option><option value="mr" lang="mr">मराठी</option>
+  </select>` : "";
 }
 
 function mountAuth(content) {
@@ -219,6 +226,7 @@ function shell(content, view = "home") {
           <div class="header-station"><strong>${safe(session.station)}</strong><small>${safe(session.station_code)}</small></div>
           <div class="account"><span class="account-avatar" aria-hidden="true">${safe(session.name.slice(0, 1))}</span><span class="account-name">${safe(session.name)}</span>
             ${role === "owner" ? '<button id="whatsapp-compose" class="text-button" type="button">WhatsApp</button>' : ""}
+            ${managerLanguagePicker()}
             <button id="station-notifications" class="text-button station-notifications" type="button" aria-label="Notifications"
               title="Notifications" aria-haspopup="dialog">${navigationIcon("notifications")}<span id="item-alert-count" aria-hidden="true" hidden></span></button>
             <button id="logout" class="sign-out" type="button">Sign out</button>
@@ -305,7 +313,7 @@ function bindForm(id, onSubmit, expire = true) {
     const button = event.submitter || form.querySelector('button:not([type="button"])');
     const errorbox = form.querySelector(":scope > .form-error") || form.querySelector(".form-error");
     if (button.disabled) return;
-    const label = button.innerHTML;
+    const label = managerButtonMarkup(button);
     button.disabled = true;
     button.textContent = "Working…";
     form.setAttribute("aria-busy", "true");

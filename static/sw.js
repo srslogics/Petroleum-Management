@@ -1,8 +1,8 @@
 "use strict";
 
-const OFFLINE_CACHE = "tuljai-offline-v5";
+const OFFLINE_CACHE = "tuljai-offline-v6";
 const OFFLINE_PAGE = "/offline.html";
-const OFFLINE_FILES = [OFFLINE_PAGE, "/theme.css", "/offline.css", "/typography.css", "/fonts/inter-latin.woff2", "/fonts/inter-latin-ext.woff2", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/apple-touch-icon.png"];
+const OFFLINE_FILES = [OFFLINE_PAGE, "/manager-language.js", "/theme.css", "/offline.css", "/typography.css", "/fonts/inter-latin.woff2", "/fonts/inter-latin-ext.woff2", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/apple-touch-icon.png"];
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(OFFLINE_CACHE).then(cache => cache.addAll(OFFLINE_FILES)).then(() => self.skipWaiting()));

@@ -108,7 +108,7 @@ function renderItemAlerts() {
   if (!status || !list || !status.closest("dialog").open) return;
   status.textContent = itemAlertError || (!itemAlerts ? "Checking reminders…" : count ? "" : "Nothing is due right now.");
   list.innerHTML = (itemAlerts || []).map(alert => `<li>
-    <div><strong>${safe(alert.name)}</strong><small><span>${itemDateLabels[alert.kind]}</span> <time datetime="${safe(alert.due_on)}">${businessDay(alert.due_on, "medium")}</time></small></div>
+    <div><strong translate="no">${safe(alert.name)}</strong><small><span>${itemDateLabels[alert.kind]}</span> <time datetime="${safe(alert.due_on)}">${businessDay(alert.due_on, "medium")}</time></small></div>
     ${itemStatusLabel(alert.kind, alert.status)}
   </li>`).join("");
 }

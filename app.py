@@ -200,6 +200,7 @@ SCHEMA += TILL_SCHEMA
 
 STATIC_FILES = {
     "/theme.css": "text/css",
+    "/manager-language.js": "text/javascript",
     "/app.js": "text/javascript", "/styles.css": "text/css", "/workspace.css": "text/css", "/daily-report.js": "text/javascript",
     "/typography.css": "text/css", "/money.css": "text/css", "/money.js": "text/javascript", "/contacts.js": "text/javascript",
     "/ledger.js": "text/javascript", "/outgoings.js": "text/javascript", "/outgoings.css": "text/css",
