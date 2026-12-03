@@ -512,8 +512,7 @@ def manager_active_shift(db, sid, manager_id):
         ORDER BY s.id DESC LIMIT 1""", (manager_id, sid, manager_id)).fetchone()
 
 
-def personal_meter_state(db, sid):
-    readings = {row["nozzle_id"]: row["reading"] for row in db.execute("""
+METER_CLOSINGS_QUERY = """
         WITH readings AS (
             SELECT s.id, h.nozzle_id, h.reading, 0 AS submitted
             FROM manager_meter_handoffs h JOIN shifts s ON s.id = h.shift_id WHERE s.station_id = ?
@@ -526,7 +525,11 @@ def personal_meter_state(db, sid):
             FROM readings
         )
         SELECT nozzle_id, reading FROM ranked WHERE rank = 1
-        """, (sid, sid))}
+        """
+
+
+def personal_meter_state(db, sid):
+    readings = {row["nozzle_id"]: row["reading"] for row in db.execute(METER_CLOSINGS_QUERY, (sid, sid))}
     busy = {row["nozzle_id"] for row in db.execute("""
         SELECT DISTINCT n.value AS nozzle_id
         FROM shifts s JOIN shift_tills t ON t.shift_id = s.id
@@ -2137,14 +2140,15 @@ class Request:
                 result = list_managers(db, sid) if method == "GET" else create_manager(db, user, data)
             elif role == "owner" and route == "/settings":
                 if method == "GET":
-                    fuels, nozzles, machines, latest, owner_openings, active = read_snapshot(db, [
+                    fuels, nozzles, machines, latest, owner_openings, active, meter_closings = read_snapshot(db, [
                         *config_queries(sid),
                         (MACHINES_QUERY, (sid,)),
                         (LATEST_SHIFT_QUERY, (sid,)), (NOZZLE_OPENINGS_QUERY, (sid,)), (UNRECONCILED_SHIFTS_QUERY, (sid,)),
+                        (METER_CLOSINGS_QUERY, (sid, sid)),
                     ])
                     setup = unpack_config(fuels, nozzles)
                     setup["machines"] = [dict(row) for row in machines]
-                    closings, _ = personal_meter_state(db, sid)
+                    closings = {row["nozzle_id"]: row["reading"] for row in meter_closings}
                     presets = {row["id"]: row["reading"] for row in owner_openings}
                     running = {n["id"]: n["opening"] for row in active for n in open_shift_public(row)["nozzles"]}
                     for nozzle in setup["nozzles"]:
