@@ -579,7 +579,8 @@ function showClosing(active, original = null, source = "home") {
 function inputAmount(form, name, scale, required = false) {
   const input = form.elements[name];
   if (!input.validity.valid || (required && input.value === "")) return null;
-  return Math.round(Number(input.value) * scale);
+  const amount = Math.round(Number(input.value) * scale);
+  return Number.isSafeInteger(amount) ? amount : null;
 }
 
 function updatePreview(form, active) {

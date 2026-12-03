@@ -296,8 +296,23 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await openShift.getByText('Closed', {exact:true}).first().waitFor();
   assert.equal(await openShift.getByText('Closed', {exact:true}).count(), 2);
 
+  // The picker is private to each manager and keeps shared readings available for submission.
+  await page.getByRole('button', {name:'Meters & stock', exact:true}).click();
+  await page.getByRole('button', {name:'My nozzles', exact:true}).click();
+  await review.getByRole('checkbox', {name:'D-02 · Diesel', exact:true}).uncheck();
+  await review.getByRole('button', {name:'Save my nozzles'}).click();
+  await review.waitFor({state:'hidden'});
+  await page.getByLabel('D-02 closing reading (L)').waitFor({state:'hidden'});
+  await page.reload();
+  await page.getByText('3 selected', {exact:true}).waitFor();
+  await page.getByLabel('D-02 closing reading (L)').waitFor({state:'hidden'});
+  const one = await (await context.request.get(origin + '/api/manager/shift')).json();
+  const two = await (await secondContext.request.get(origin + '/api/manager/shift')).json();
+  assert.deepEqual(one.active.my_nozzle_ids, [1, 2, 3]);
+  assert.equal(two.active.my_nozzle_ids, undefined);
   await page.getByRole('button', {name:'Review entries', exact:true}).click();
   await review.getByRole('heading', {name:'Review shift entries'}).waitFor();
+  assert.equal(await review.getByRole('rowheader', {name:'D-02', exact:true}).count(), 0);
   await review.getByRole('button', {name:'Submit shift closing'}).click();
   await page.getByRole('heading', {name:'Open a shift', exact:true}).waitFor();
   await owner.getByRole('button', {name:'Daily report', exact:true}).click();
