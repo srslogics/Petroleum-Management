@@ -92,6 +92,11 @@ CREATE TABLE IF NOT EXISTS nozzle_opening_readings (
     nozzle_id INTEGER PRIMARY KEY REFERENCES nozzles(id),
     reading INTEGER NOT NULL CHECK(reading >= 0)
 );
+CREATE TABLE IF NOT EXISTS manager_opening_readings (
+    nozzle_id INTEGER PRIMARY KEY REFERENCES nozzles(id),
+    reading INTEGER NOT NULL CHECK(reading >= 0),
+    manager_id INTEGER NOT NULL REFERENCES users(id)
+);
 CREATE TABLE IF NOT EXISTS shifts (
     id INTEGER PRIMARY KEY, station_id INTEGER NOT NULL REFERENCES stations(id),
     business_date TEXT NOT NULL, opened_at TEXT NOT NULL, opened_by INTEGER NOT NULL REFERENCES users(id),
@@ -398,6 +403,12 @@ NOZZLE_OPENINGS_QUERY = """SELECT n.id, r.reading FROM nozzles n
                           WHERE n.station_id = ?"""
 
 
+MANAGER_OPENINGS_QUERY = """SELECT n.id, r.reading, u.name AS manager FROM nozzles n
+                           JOIN manager_opening_readings r ON r.nozzle_id = n.id
+                           JOIN users u ON u.id = r.manager_id
+                           WHERE n.station_id = ?"""
+
+
 def previous_closings(latest):
     return {nozzle["id"]: nozzle["closing"] for nozzle in json.loads(latest["report_json"])["nozzles"]} if latest else {}
 
@@ -415,14 +426,15 @@ def open_shift_public(row):
 
 
 def manager_state(db, sid, *, in_write=False):
-    setup_queries = [*config_queries(sid), (LATEST_SHIFT_QUERY, (sid,)), (NOZZLE_OPENINGS_QUERY, (sid,))]
+    setup_queries = [*config_queries(sid), (LATEST_SHIFT_QUERY, (sid,)), (NOZZLE_OPENINGS_QUERY, (sid,)),
+                     (MANAGER_OPENINGS_QUERY, (sid,))]
     if in_write:
         active = get_open(db, sid)
         if active:
             return {"active": open_shift_public(active)}
-        fuels, nozzles, latest, owner_openings = [list(rows) for rows in execute_many(db, setup_queries)]
+        fuels, nozzles, latest, owner_openings, manager_openings = [list(rows) for rows in execute_many(db, setup_queries)]
     else:
-        active, fuels, nozzles, latest, owner_openings, draft = read_snapshot(
+        active, fuels, nozzles, latest, owner_openings, manager_openings, draft = read_snapshot(
             db, [(OPEN_SHIFT_QUERY, (sid,)), *setup_queries, draft_query(sid)])
         if active:
             return {"active": open_shift_public(active[0]) | {"draft": unpack_draft(draft[0] if draft else None)}}
@@ -430,6 +442,7 @@ def manager_state(db, sid, *, in_write=False):
     last = None
     readings = previous_closings(latest[0] if latest else None)
     preset = {row["id"]: row["reading"] for row in owner_openings}
+    shared = {row["id"]: row for row in manager_openings}
     if latest:
         row = latest[0]
         last = {key: row[key] for key in ("id", "business_date", "submitted_at")}
@@ -438,7 +451,49 @@ def manager_state(db, sid, *, in_write=False):
         nozzle["opening"] = readings.get(ident, preset.get(ident))
         if ident not in readings and ident in preset:
             nozzle["opening_source"] = "owner"
+        elif nozzle["opening"] is None and ident in shared:
+            saved = shared[ident]
+            nozzle.update(opening=saved["reading"], opening_source="manager",
+                          opening_saved_by=saved["manager"])
     return {"active": None, "setup": current, "last": last}
+
+
+def apply_manager_opening_readings(db, user, state, body):
+    """Check the opening round and each changed nozzle under the station write lock."""
+    after_shift = body.get("after_shift")
+    if "after_shift" not in body or (after_shift is not None and type(after_shift) is not int):
+        fail("Refresh readings before saving.")
+    if after_shift != (state["last"] or {}).get("id"):
+        fail("A shift has finished since you opened this screen. Refresh readings before saving.", 409)
+    nozzles = {str(nozzle["id"]): nozzle for nozzle in state["setup"]["nozzles"]}
+    changes = mapping(body.get("opening_changes"), "opening readings", nozzles)
+    for key, change in changes.items():
+        nozzle = nozzles[key]
+        label = f'{nozzle["code"]} opening reading'
+        change = mapping(change, label, ("previous", "reading"))
+        previous = change.get("previous")
+        if "previous" not in change or (previous is not None and type(previous) is not int):
+            fail("Refresh readings before saving.")
+        if nozzle["opening"] is not None and nozzle.get("opening_source") != "manager":
+            fail(f"{nozzle['code']} already has an opening reading from the last shift or the owner.", 409)
+        reading = number(change.get("reading"), 3, label)
+        if reading == nozzle["opening"]:
+            continue
+        if previous != nozzle["opening"]:
+            fail(f"{nozzle['code']} was updated by another manager. Refresh readings and compare before saving.", 409)
+        nozzle.update(opening=reading, opening_source="manager", opening_saved_by=user["name"])
+        db.execute("""INSERT INTO manager_opening_readings(nozzle_id, reading, manager_id)
+                      VALUES (?, ?, ?) ON CONFLICT(nozzle_id) DO UPDATE SET reading = excluded.reading,
+                      manager_id = excluded.manager_id""", (nozzle["id"], reading, user["id"]))
+
+
+def save_manager_openings(db, user, body):
+    with transaction(db, immediate=True):
+        state = manager_state(db, user["station_id"], in_write=True)
+        if state["active"]:
+            fail("The shift has opened. Use Join open shift to continue.", 409)
+        apply_manager_opening_readings(db, user, state, body)
+        return state
 
 
 def start_shift(db, user, body):
@@ -454,10 +509,15 @@ def start_shift(db, user, body):
             fail("Configure at least one nozzle before opening a shift.", 409)
         if any(setup["fuels"][fuel]["rate"] <= 0 for fuel in FUELS):
             fail("Ask the owner to set both fuel rates before opening a shift.", 409)
+        if "opening_changes" in body:
+            apply_manager_opening_readings(db, user, state, body)
         for nozzle in setup["nozzles"]:
-            nozzle["carried"] = nozzle["opening"] is not None and nozzle.pop("opening_source", None) != "owner"
+            nozzle["carried"] = nozzle["opening"] is not None and not nozzle.get("opening_source")
             if nozzle["opening"] is None:
-                nozzle["opening"] = number(manual.get(str(nozzle["id"])), 3, f'{nozzle["code"]} opening reading')
+                value = manual.get(str(nozzle["id"]))
+                if "opening_changes" in body and value in (None, ""):
+                    fail(f'{nozzle["code"]} still needs an opening reading. Save the readings you have, then refresh once the others are entered.')
+                nozzle["opening"] = number(value, 3, f'{nozzle["code"]} opening reading')
         opened = now()
         db.execute("""INSERT INTO shifts(station_id, business_date, opened_at, opened_by, opening_json)
                       VALUES (?, ?, ?, ?, ?)""",
@@ -466,6 +526,8 @@ def start_shift(db, user, body):
                        "rates": {fuel: setup["fuels"][fuel]["rate"] for fuel in FUELS},
                        "per_till": opening_cash is not None,
                    })))
+        db.execute("""DELETE FROM manager_opening_readings
+                      WHERE nozzle_id IN (SELECT id FROM nozzles WHERE station_id = ?)""", (sid,))
         shift = open_shift_public(get_open(db, sid))
         if opening_cash is not None:
             add_till(db, shift["id"], user["id"], opening_cash, opened)
@@ -926,6 +988,7 @@ def save_nozzle_openings(db, sid, readings):
         if reading is None:
             db.execute("DELETE FROM nozzle_opening_readings WHERE nozzle_id = ?", (ident,))
         else:
+            db.execute("DELETE FROM manager_opening_readings WHERE nozzle_id = ?", (ident,))
             db.execute("""INSERT INTO nozzle_opening_readings VALUES (?, ?)
                        ON CONFLICT(nozzle_id) DO UPDATE SET reading = excluded.reading""", (ident, reading))
 
@@ -1606,6 +1669,8 @@ class Request:
                     result = manager_state(db, sid) | {"session": user}
                 else:
                     result = start_shift(db, user, data)
+            elif role == "manager" and method == "POST" and route == "/shift/opening-readings":
+                result = save_manager_openings(db, user, data)
             elif role == "owner" and method == "GET" and route in ("/dashboard", "/daily-report"):
                 day = parse_qs(self.environ.get("QUERY_STRING", "")).get("date", [now()[:10]])[0]
                 try:

@@ -77,6 +77,7 @@ function currentShiftCard(active) {
     <div class="opening-meters"><h3>Opening readings</h3>
       <dl class="meter-grid">${active.nozzles.map(item => `<div>
         <dt><strong>${safe(item.code)}</strong> ${fuelTag(item.fuel)}</dt><dd>${volume(item.opening)}</dd>
+        ${item.opening_saved_by ? `<small>Recorded by ${safe(item.opening_saved_by)}</small>` : ""}
       </div>`).join('')}</dl>
     </div>
     ${active.till_status?.length ? `<div><h3>Manager tills</h3>
