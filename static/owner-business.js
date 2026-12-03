@@ -83,7 +83,10 @@ function currentShiftCard(active) {
     ${active.till_status?.length ? `<div><h3>Manager tills</h3>
       <dl class="key-values">${active.till_status.map(till => `<div><dt>${safe(till.manager)}</dt>
         <dd>${moneyBadge(till.closed ? "Closed" : "Open", till.closed ? "neutral" : "positive")}</dd></div>`).join("")}</dl></div>` : ""}
-    <button id="record-shift-meters" type="button" class="secondary">Enter closing meter readings</button>`
+    <div class="workspace-actions">
+      <button id="record-shift-meters" type="button" class="secondary">Enter closing meter readings</button>
+      ${active.per_till ? '<button id="close-station-shift" type="button" class="primary">Review and close shift</button>' : ""}
+    </div>`
       : '<p class="inline-empty">No shift is currently open.</p>'}
   </section>`;
 }
@@ -93,22 +96,54 @@ async function openShiftMeterReadings(active, button) {
   const {nozzles, version} = await api(path);
   if (!button.isConnected) return;
   const dialog = moneyDialog("Closing meter readings", `<form id="shift-meter-form" class="money-form">
-    <p class="money-form-hint">Shift #${active.id}. Saved readings appear in the manager’s shift draft for review and submission.</p>
-    ${nozzles.map(nozzle => nozzle.opening === null
-      ? `<p><strong>${safe(nozzle.code)}</strong> · Awaiting opening reading</p>`
-      : `<div>${numberField(nozzle.code + " closing reading (L)", String(nozzle.id), {
-          step: "0.001", min: decimal(nozzle.opening, 1000), value: nozzle.closing, placeholder: "Enter meter reading",
+    <p class="money-form-hint">Shift #${active.id}. Enter the readings from the meter. If the nozzle was unused and the meter did not move, enter the same reading at open and close.</p>
+    ${nozzles.map(nozzle => `<div>
+        ${nozzle.opening === null ? numberField(nozzle.code + " opening reading (L)", "opening_" + nozzle.id, {
+          step: "0.001", placeholder: "Enter opening reading",
+        }) : `<small>Opening ${volume(nozzle.opening)} · ${safe(nozzle.fuel)}</small>`}
+        ${numberField(nozzle.code + " closing reading (L)", "closing_" + nozzle.id, {
+          step: "0.001", min: nozzle.opening === null ? 0 : decimal(nozzle.opening, 1000), value: nozzle.closing, placeholder: "Enter meter reading",
         })}
-        <small>Opening ${volume(nozzle.opening)} · ${safe(nozzle.fuel)}</small>
       </div>`).join("")}
-    ${errorbox}<button class="primary" ${nozzles.every(nozzle => nozzle.opening === null) ? "disabled" : ""}>Save closing readings</button>
+    ${errorbox}<button class="primary">Save closing readings</button>
   </form>`);
   const original = fields(dialog.querySelector("form"));
   bindForm("shift-meter-form", async form => {
-    const closings = Object.fromEntries(Object.entries(fields(form)).filter(([id, value]) => original[id] !== value));
-    await api(path, {version, closings});
+    const changed = Object.entries(fields(form)).filter(([name, value]) => original[name] !== value);
+    const openings = Object.fromEntries(changed.filter(([name, value]) => name.startsWith("opening_") && value)
+      .map(([name, value]) => [name.slice(8), value]));
+    const closings = Object.fromEntries(changed.filter(([name]) => name.startsWith("closing_"))
+      .map(([name, value]) => [name.slice(8), value]));
+    await api(path, {version, openings, closings});
     dialog.close();
     showBusinessNotice("Closing readings saved to the shift draft.");
+  });
+}
+
+async function reviewStationClosing(active, button) {
+  const path = "/shifts/" + active.id;
+  const {version, till_revision, nozzles, tills} = await api(path + "/meters");
+  if (!button.isConnected) return;
+  const missing = nozzles.filter(nozzle => {
+    const closing = Number(nozzle.closing);
+    return nozzle.opening === null || !String(nozzle.closing).trim() || !Number.isFinite(closing) ||
+      closing > 1000000000 || Math.round(closing * 1000) < nozzle.opening;
+  });
+  const open = tills.filter(till => !till.closed_at);
+  const ready = tills.length > 0 && !open.length && !missing.length;
+  moneyDialog("Review station shift", `<p class="money-dialog-intro">Shift #${active.id}. Closing the shift saves the readings and till figures in your Daily report.</p>
+    ${missing.length ? `<p class="inline-warning">Add meter readings for ${missing.map(nozzle => safe(nozzle.code)).join(", ")} using Enter closing meter readings.</p>` : ""}
+    ${open.length ? `<p class="inline-warning">Tills still open for ${open.map(till => safe(till.manager)).join(", ")}.</p>` : ""}
+    <h3 id="owner-closing-meters">Meter readings</h3>
+    ${reportTable("owner-closing-meters", [["Nozzle"], ["Opening", true], ["Closing", true]],
+      nozzles.map(nozzle => [safe(nozzle.code), nozzle.opening === null ? "Missing" : volume(nozzle.opening),
+        String(nozzle.closing).trim() && Number.isFinite(Number(nozzle.closing)) ? volume(Math.round(Number(nozzle.closing) * 1000)) : "Missing"]))}
+    ${tills.length && !open.length ? `<h3 id="owner-closing-tills">Manager tills</h3>${tillBreakdown("owner-closing-tills", tills)}` : ""}
+    <form id="owner-close-shift" class="money-form">${errorbox}<button class="primary" ${ready ? "" : "disabled"}>Close station shift</button></form>`, true);
+  bindForm("owner-close-shift", async () => {
+    const report = await api(path + "/close-from-draft", {draft_version: version, till_revision});
+    showReport(report, "operations");
+    showBusinessNotice("Station shift closed. It is now in the Daily report.");
   });
 }
 
@@ -135,6 +170,7 @@ function showOperations(data) {
     </section>`, 'operations');
   listen('refresh-operations', () => openBusiness('operations'));
   if (data.active) listen('record-shift-meters', event => openShiftMeterReadings(data.active, event.currentTarget));
+  if (data.active?.per_till) listen('close-station-shift', event => reviewStationClosing(data.active, event.currentTarget));
   fuelNames.forEach(fuel => saveBusinessForm('tank-' + fuel, '/tanks', {fuel}, 'operations'));
   data.corrections.forEach(item => {
     listen('correction-shift-' + item.id, () => openShiftReport(item.shift_id, 'operations'));

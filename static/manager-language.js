@@ -303,6 +303,14 @@ DT Plus collected|DT Plus से मिले पैसे|DT Plus ने मि
 Enter each payment total once. Enter cash in My till.|हर तरह के भुगतान की रकम एक बार भरें। नकद पैसे मेरे कैश बॉक्स में भरें।|प्रत्येक प्रकारच्या पेमेंटची रक्कम एकदाच भरा. रोख रक्कम माझा कॅश बॉक्समध्ये भरा.
 Enter the total for each way customers paid during this shift.|इस शिफ्ट में हर तरह के भुगतान की कुल रकम भरें।|या शिफ्टमधील प्रत्येक प्रकारच्या पेमेंटची एकूण रक्कम भरा.
 Total payments received|कुल मिले पैसे|मिळालेले एकूण पैसे
+Review my work|अपना काम जाँचें|तुमचे काम तपासा
+Review your nozzles and till. The owner closes the station shift.|अपने नोज़ल और कैश बॉक्स की जानकारी जाँचें। मालिक स्टेशन की शिफ्ट बंद करेंगे।|तुमचे नोझल आणि कॅश बॉक्स तपासा. मालक स्टेशनची शिफ्ट बंद करतील.
+Check your meter readings and cash count. The owner will close the station shift.|अपने मीटर की रीडिंग और गिनी हुई रकम जाँचें। मालिक स्टेशन की शिफ्ट बंद करेंगे।|तुमचे मीटर रीडिंग आणि मोजलेली रोख रक्कम तपासा. मालक स्टेशनची शिफ्ट बंद करतील.
+Open My till and close your till before finishing.|काम खत्म करने से पहले मेरा कैश बॉक्स खोलें और कैश बॉक्स बंद करें।|काम पूर्ण करण्याआधी माझा कॅश बॉक्स उघडा आणि कॅश बॉक्स बंद करा.
+Save your entries online before finishing.|काम खत्म करने से पहले इंटरनेट चालू करके जानकारी सेव करें।|काम पूर्ण करण्याआधी इंटरनेट सुरू करून माहिती जतन करा.
+Add the opening readings for your nozzles.|अपने नोज़ल की शुरू की रीडिंग भरें।|तुमच्या नोझलचे सुरुवातीचे रीडिंग भरा.
+Finish my work|मेरा काम पूरा|माझे काम पूर्ण
+Your work is saved. The owner can finish the station shift.|आपकी जानकारी सेव हो गई। मालिक स्टेशन की शिफ्ट बंद कर सकते हैं।|तुमची माहिती जतन झाली. मालक स्टेशनची शिफ्ट बंद करू शकतात.
 `;
 
 const managerTranslations = new Map(managerPhrases.trim().split("\n").map(line => {

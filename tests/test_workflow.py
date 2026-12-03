@@ -449,6 +449,38 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual([n["litres"] for n in report["nozzles"]], [5000, 2000])
         self.expect(409, root + "/opening-readings", {"readings": {"2": 201}})
 
+    def test_owner_completes_missing_meters_and_closes_from_the_saved_draft(self):
+        self.login()
+        shift = self.expect(200, "/api/manager/shift", {
+            "openings": {"1": 100}, "opening_cash": 50, "allow_pending_openings": True,
+        })
+        root = f"/api/manager/shifts/{shift['id']}"
+        owner = f"/api/owner/shifts/{shift['id']}"
+        self.expect(200, root + "/draft", {"version": 0, "data": {
+            "values": {"closing_1": "105", "hp_pay": "25"}, "entries": {},
+        }})
+        before = self.expect(200, owner + "/meters")
+        closing = {"draft_version": before["version"], "till_revision": before["till_revision"]}
+        self.expect(404, root + "/close-from-draft", closing)
+        self.expect(409, owner + "/close-from-draft", closing)
+        self.expect(200, owner + "/meters", {
+            "version": before["version"], "openings": {"2": "200"}, "closings": {"2": "202"},
+        })
+        self.expect(409, owner + "/close-from-draft", closing)
+        after = self.expect(200, owner + "/meters")
+        self.assertEqual(after["nozzles"][1]["opening_source"], "owner")
+        self.expect(409, owner + "/close-from-draft", closing | {"draft_version": after["version"]})
+        till = self.expect(200, root + "/tills")
+        self.expect(200, root + "/tills", {"action": "close", "version": till["mine"]["version"],
+                                          "opening_cash": 50, "counted": 50})
+        self.expect(409, owner + "/close-from-draft", closing | {"draft_version": after["version"]})
+        final = self.expect(200, owner + "/meters")
+        report = self.expect(200, owner + "/close-from-draft", {
+            "draft_version": final["version"], "till_revision": final["till_revision"],
+        })
+        self.assertEqual([n["litres"] for n in report["nozzles"]], [5000, 2000])
+        self.assertEqual((report["fleet_payments"]["hp_pay"], report["cash_difference"]), (2500, 0))
+
     def test_independent_tills_lock_and_reconcile_one_station_shift(self):
         self.login()
         credentials = {"identifier": "9000000003", "password": "AnotherManagerPass!"}
