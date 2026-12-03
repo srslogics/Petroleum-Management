@@ -45,29 +45,10 @@ function dailyFuelSales(data) {
   </section>`;
 }
 
-function showDailyReport(data) {
-  selectedDate = data.date;
-  const { payments, till, shifts } = data;
+function dailyReconciliation(data) {
+  const {payments, till} = data;
   const fleet = Object.entries(fleetMethods).filter(([method]) => data.fleet_payments?.[method]);
-  const tills = shifts.flatMap(shift => (shift.tills || []).map(drawer => ({...drawer, shift_id: shift.id})));
-  const pending = shifts.filter(shift => !shift.reviewed_at).length;
-  const hasNotes = shifts.some(shift => shift.expense_note || shift.review_note);
-  shell(`<div class="report-client-print">
-    <img src="${safe(brandLogo)}" width="70" height="62" alt=""><strong>${safe(clientName)}</strong>
-  </div><div class="dashboard-heading">
-    ${heading(businessDay(data.date), "Daily report", reportStation())}
-    <div class="report-controls"><label class="date-control">Business date<input id="date" type="date" value="${safe(data.date)}"></label>
-      <button id="date-today" class="secondary" type="button">Today</button>
-      <button id="refresh-day" class="secondary" type="button">Refresh report</button>
-      <button id="whatsapp-day" class="secondary" type="button">Share via WhatsApp</button>
-      <button id="print-day" class="secondary" type="button">Print</button>
-      <button id="export-day" class="primary" type="button">Export CSV</button>
-    </div>
-  </div>
-  ${shifts.length ? "" : '<p class="ledger-empty">No shifts were submitted for this business date.</p>'}
-  <div class="ledger-sheet">
-  ${shifts.length ? dailyFuelSales(data) : ""}
-  <div class="ledger-columns">
+  return `<div class="ledger-columns">
     <section class="ledger-section">
       <header class="section-head"><h2>Payments recorded</h2></header>
       ${reportValues([
@@ -93,14 +74,134 @@ function showDailyReport(data) {
         ["Net difference (counted − expected)", money(till.cash_difference), till.cash_difference !== 0],
       ])}
     </section>
+  </div>`;
+}
+
+function dailyDisclosure(id, label, body) {
+  return `<details class="daily-disclosure" id="${id}">
+    <summary id="${id}-label">${label}</summary>
+    <div class="daily-disclosure-body">${body}</div>
+  </details>`;
+}
+
+function dailyNozzleTable(label, nozzles) {
+  return reportTable(label,
+    [["Nozzle"], ["Fuel"], ["Opening reading", true], ["Closing reading", true], ["Litres sold", true]],
+    nozzles.map(nozzle => [
+      safe(nozzle.code), managerFuelTag(nozzle.fuel), volume(nozzle.opening), volume(nozzle.closing), volume(nozzle.litres),
+    ]));
+}
+
+function dailyShiftDetails(shift) {
+  const key = "daily-shift-" + shift.id;
+  const slot = shift.shift_slot
+    ? `Shift ${shift.shift_slot} <small>${shiftWindows[shift.shift_slot - 1]} · Record #${shift.id}</small>`
+    : `Shift #${shift.id}`;
+  const fleet = Object.entries(shift.fleet_payments).filter(([, amount]) => amount !== 0);
+  const machines = nozzlesByMachine(shift.nozzles);
+  const hasEntries = shift.shift_note || shift.expense_note || shift.review_note ||
+    Object.values(shift.entries).some(rows => rows.length);
+  const receipts = Object.entries(shift.payments).reduce((sum, [method, amount]) =>
+    sum + (method === "credit" ? 0 : amount), 0) + fleet.reduce((sum, [, amount]) => sum + amount, 0);
+  const meters = machines.map(({name, rows}, index) => {
+    const id = key + "-machine-" + index;
+    const fuels = fuelNames.filter(fuel => rows.some(nozzle => nozzle.fuel === fuel));
+    const totals = fuels.map(fuel => {
+      const litres = rows.filter(nozzle => nozzle.fuel === fuel).reduce((sum, nozzle) => sum + nozzle.litres, 0);
+      return `<span>${managerFuelName(fuel)} <strong>${volume(litres)}</strong></span>`;
+    }).join("");
+    return dailyDisclosure(id,
+      `<strong>${safe(name || "Unassigned nozzles")}</strong><span class="daily-machine-totals">${totals}</span>`,
+      dailyNozzleTable(id + "-label", rows));
+  }).join("");
+  const tills = shift.tills.length ? dailyDisclosure(key + "-tills", "Cash by till",
+    tillBreakdown(key + "-tills-label", shift.tills.map(till => ({...till, shift_id: shift.id})))) : "";
+  return dailyDisclosure(key, `<span class="daily-shift-name"><strong>${slot}</strong>
+      <small>${safe(shift.submitter)} · ${reviewStatus(shift)}</small></span>
+      <span class="daily-shift-figure"><small>Metered sales</small><strong>${money(shift.sales)}</strong><small>${volume(shift.litres)} sold</small></span>
+      <span class="daily-shift-figure"><small>Cash difference</small><strong class="${shift.cash_difference ? "discrepancy" : ""}">${money(shift.cash_difference)}</strong></span>`,
+    `<p class="daily-shift-time">Opened ${timestamp(shift.opened_at)} · Submitted ${timestamp(shift.submitted_at)}</p>
+    <div class="daily-shift-breakdown">
+      <div><h3>Fuel sold</h3>${reportValues(fuelNames.map(fuel => {
+        const entry = shift.fuels[fuel];
+        return [managerFuelName(fuel), `${volume(entry.litres)} × ${money(entry.rate)}/L · ${money(entry.sales)}`];
+      }))}</div>
+      <div><h3>Payments</h3>${reportValues([
+        ...Object.entries(methodNames).map(([method, label]) => [label, money(shift.payments[method])]),
+        ...fleet.map(([method, amount]) => [fleetMethods[method], money(amount)]),
+        ["Payments received", money(receipts), "total"],
+        ["Difference against metered sales", money(shift.collection_difference), shift.collection_difference !== 0],
+      ])}</div>
+      <div><h3>Cash at close</h3>${reportValues([
+        ["Opening cash", money(shift.opening_cash)], ["Cash collected", money(shift.payments.cash)],
+        ["Till expenses", money(shift.expenses)], ["Expected cash", money(shift.expected)], ["Cash counted", money(shift.counted)],
+      ])}</div>
+    </div>
+    ${meters ? `<div class="daily-machines"><h3>Machines and nozzle readings</h3>${meters}</div>` : ""}
+    ${tills}
+    ${hasEntries ? dailyDisclosure(key + "-entries", "Entries and notes",
+      `${recordedEntries(shift.entries, shift.shift_note)}
+      ${shift.expense_note ? `<p><strong>Till expense note</strong> · ${safe(shift.expense_note)}</p>` : ""}
+      ${shift.review_note ? `<p><strong>Owner review note</strong> · ${safe(shift.review_note)}</p>` : ""}`) : ""}
+    <button id="day-shift-${shift.id}" class="text-button daily-original-report" type="button">Open shift #${shift.id} report</button>`);
+}
+
+let dailyDetailsDate;
+let openDailyDetails = new Set();
+let printClosedDetails = [];
+
+function rememberDailyDetails() {
+  const report = document.querySelector("#daily-report-breakdown");
+  if (report) openDailyDetails = new Set(Array.from(report.querySelectorAll("details[open]"), detail => detail.id));
+}
+
+window.addEventListener("beforeprint", () => {
+  if (printClosedDetails.length) return;
+  printClosedDetails = Array.from(document.querySelectorAll("#daily-report-breakdown details:not([open])"));
+  for (const detail of printClosedDetails) detail.open = true;
+});
+window.addEventListener("afterprint", () => {
+  for (const detail of printClosedDetails) detail.open = false;
+  printClosedDetails = [];
+});
+
+function showDailyReport(data) {
+  rememberDailyDetails();
+  if (dailyDetailsDate !== data.date) openDailyDetails.clear();
+  dailyDetailsDate = data.date;
+  selectedDate = data.date;
+  const { payments, till, shifts } = data;
+  const fleet = Object.entries(fleetMethods).filter(([method]) => data.fleet_payments?.[method]);
+  const pending = shifts.filter(shift => !shift.reviewed_at).length;
+  shell(`<div class="report-client-print">
+    <img src="${safe(brandLogo)}" width="70" height="62" alt=""><strong>${safe(clientName)}</strong>
+  </div><div class="dashboard-heading">
+    ${heading(businessDay(data.date), "Daily report", reportStation())}
+    <div class="report-controls"><label class="date-control">Business date<input id="date" type="date" value="${safe(data.date)}"></label>
+      <button id="date-today" class="secondary" type="button">Today</button>
+      <button id="refresh-day" class="secondary" type="button">Refresh report</button>
+      <button id="whatsapp-day" class="secondary" type="button">Share via WhatsApp</button>
+      <button id="print-day" class="secondary" type="button">Print</button>
+      <button id="export-day" class="primary" type="button">Export CSV</button>
+    </div>
   </div>
-  ${tills.length ? `<section class="ledger-section">
-    <header class="section-head"><div><h2 id="day-tills-heading">Cash by till</h2><p>Expected cash = opening cash + cash collected − till expenses.</p></div></header>
-    ${tillBreakdown("day-tills-heading", tills)}
-  </section>` : ""}
+  ${shifts.length ? "" : '<p class="ledger-empty">No shifts were submitted for this business date.</p>'}
+  <div class="ledger-sheet" id="daily-report-breakdown">
+  <section class="ledger-section daily-total-heading"><h2>Daily totals</h2></section>
+  ${shifts.length ? dailyFuelSales(data) : ""}
   ${ledgerSummary([
-    ["Volume sold", volume(data.litres)], ["Submitted shifts", shifts.length], ["Awaiting review", pending],
+    ["Payments received", money(data.receipts)],
+    ["Net cash difference", `<span class="${till.cash_difference ? "discrepancy" : ""}">${money(till.cash_difference)}</span>`],
+    ["Volume sold", volume(data.litres)],
+    ["Submitted shifts", `${shifts.length} <small>${pending} awaiting review</small>`],
   ])}
+  <section class="ledger-section">
+    ${dailyDisclosure("day-reconciliation", "Daily payment and cash details", dailyReconciliation(data))}
+  </section>
+  <section class="ledger-section day-shifts">
+    <header class="section-head"><h2>By shift</h2></header>
+    ${shifts.length ? shifts.map(dailyShiftDetails).join("") : '<p class="quiet">Shifts appear here after submission.</p>'}
+  </section>
   <section class="ledger-section">
     <header class="section-head"><div><h2 id="day-stock-heading">Fuel stock movements</h2><p>Stock balances are calculated from submitted shifts. Physical variance is measured against book stock at the reading’s shift.</p></div></header>
     ${reportTable("day-stock-heading", [["Fuel"], ["Opening stock", true], ["Delivered", true], ["Sold", true], ["Closing book stock", true], ["Physical reading", true], ["Physical − book", true]],
@@ -112,35 +213,16 @@ function showDailyReport(data) {
           reading ? `<span class="${reading.difference ? "discrepancy" : ""}">${volume(reading.difference)}</span>` : "—"];
       }))}
   </section>
-  <section class="ledger-section">
-    <header class="section-head"><div><h2 id="day-shifts-heading">Collections by shift</h2><p>Open a shift to review the original readings.</p></div></header>
-    ${shifts.length ? reportTable("day-shifts-heading",
-      [["Shift"], ["Cash", true], ["UPI", true], ["Card", true], ["Credit", true], ...fleet.map(([, label]) => [label, true]),
-        ["Expenses", true], ["Cash difference", true], ["Review status"]],
-      shifts.map(shift => [`<button id="day-shift-${shift.id}" class="text-button report-shift-link" type="button">Shift #${shift.id}</button>
-        ${shift.shift_slot ? `<small>${managerShiftLabel(shift.shift_slot)}</small>` : ""}
-        <small>${safe(shift.submitter)} · ${timestamp(shift.submitted_at)}</small>`,
-        ...Object.keys(methodNames).map(method => money(shift.payments[method])),
-        ...fleet.map(([method]) => money(shift.fleet_payments?.[method] || 0)), money(shift.expenses),
-        `<span class="${shift.cash_difference ? "discrepancy" : ""}">${money(shift.cash_difference)}</span>`, reviewStatus(shift)]))
-      : '<p class="quiet">Shift collections will appear after submission.</p>'}
-  </section>
-  <section class="ledger-section">
-    <header class="section-head"><div><h2 id="day-meters-heading">Nozzle meter readings</h2><p>First opening reading, last closing reading, and total metered volume for the date.</p></div></header>
-    ${data.nozzles.length ? reportTable("day-meters-heading",
-      [["Nozzle"], ["Fuel"], ["Opening reading", true], ["Closing reading", true], ["Litres sold", true]],
-      data.nozzles.map(row => [safe(row.code), fuelTag(row.fuel), volume(row.opening), volume(row.closing), volume(row.litres)]))
-      : '<p class="quiet">No submitted meter readings for this date.</p>'}
-  </section>
-  ${shifts.some(shift => shift.shift_note || Object.values(shift.entries || {}).some(rows => rows.length)) ?
-    `<section class="ledger-section"><h2>Manager entries by shift</h2>${shifts.map(shift =>
-      `<div class="day-entry-group"><h3>Shift #${shift.id}</h3>${recordedEntries(shift.entries, shift.shift_note)}</div>`).join("")}</section>` : ""}
-  ${hasNotes ? `<section class="ledger-section"><h2>Shift notes</h2><div class="daily-notes">
-    ${shifts.filter(shift => shift.expense_note || shift.review_note).map(shift => `<div>
-      <strong>Shift #${shift.id}</strong>
-      ${shift.expense_note ? `<p><strong>Till expense note</strong> · ${safe(shift.expense_note)}</p>` : ""}
-      ${shift.review_note ? `<p><strong>Owner review note</strong> · ${safe(shift.review_note)}</p>` : ""}
-    </div>`).join("")}</div></section>` : ""}</div>`, "daily-report");
+  ${data.nozzles.length ? `<section class="ledger-section">
+    ${dailyDisclosure("day-meters", "Daily nozzle totals",
+      `<p>First opening reading, last closing reading, and litres sold for the day.</p>
+      ${dailyNozzleTable("day-meters-label", data.nozzles)}`)}
+  </section>` : ""}
+  </div>`, "daily-report");
+  for (const id of openDailyDetails) {
+    const detail = document.getElementById(id);
+    if (detail) detail.open = true;
+  }
   bindDateFilter("/daily-report", showDailyReport);
   listen("whatsapp-day", () => openWhatsAppComposer([
     `${session.station} (${session.station_code}) · Daily report · ${businessDay(data.date)}`,
@@ -157,7 +239,10 @@ function showDailyReport(data) {
   listen("print-day", () => window.print());
   listen("export-day", () => downloadDailyReport(data));
   for (const shift of shifts) {
-    listen("day-shift-" + shift.id, () => openShiftReport(shift.id, "daily-report"));
+    listen("day-shift-" + shift.id, () => {
+      rememberDailyDetails();
+      return openShiftReport(shift.id, "daily-report");
+    });
   }
 }
 
@@ -207,6 +292,10 @@ function dailyCsv(data) {
     ["Nozzle", "Fuel", "Opening (L)", "Closing (L)", "Sold (L)"],
     ...data.nozzles.map(nozzle => [nozzle.code, nozzle.fuel, l(nozzle.opening), l(nozzle.closing), l(nozzle.litres)]),
   ];
+  const meters = data.shifts.flatMap(shift => nozzlesByMachine(shift.nozzles).flatMap(({name, rows}) =>
+    rows.map(nozzle => [shift.id, managerShiftLabel(shift.shift_slot), name || "Unassigned", nozzle.code, nozzle.fuel,
+      l(nozzle.opening), l(nozzle.closing), l(nozzle.litres)])));
+  if (meters.length) rows.push([], ["Shift record", "Scheduled shift", "Machine", "Nozzle", "Fuel", "Opening (L)", "Closing (L)", "Sold (L)"], ...meters);
   const tillRows = data.shifts.flatMap(shift => (shift.tills || []).map(drawer => [shift.id, drawer.manager,
     ...tillMoneyFields.map(([key]) => m(drawer[key]))]));
   if (tillRows.length) rows.push([], ["Shift", "Till manager", ...tillMoneyFields.map(([, label]) => label + " (INR)")], ...tillRows);

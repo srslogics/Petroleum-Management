@@ -19,7 +19,7 @@ function managerFuelTag(fuel) {
   return `<span class="fuel-tag ${fuel.toLowerCase()}">${managerFuelName(fuel)}</span>`;
 }
 
-function managerMachineSections(nozzles, render) {
+function nozzlesByMachine(nozzles) {
   const machines = new Map();
   const other = [];
   for (const nozzle of nozzles) {
@@ -37,7 +37,11 @@ function managerMachineSections(nozzles, render) {
   }
   const groups = [...machines.values()];
   if (other.length) groups.push({name: "", rows: other});
-  return groups.map(({name, legacy, rows}) =>
+  return groups;
+}
+
+function managerMachineSections(nozzles, render) {
+  return nozzlesByMachine(nozzles).map(({name, legacy, rows}) =>
     `<section class="manager-machine" data-machine-nozzles>
       ${legacy ? `<h3>M${legacy} · Machine ${legacy}</h3>` : name ? `<h3 translate="no">${safe(name)}</h3>` : "<h3>Other nozzles</h3>"}
       ${rows.map(render).join("")}
