@@ -376,6 +376,30 @@ class WorkflowTest(unittest.TestCase):
         second = self.expect(200, shift_path, {"openings": {}})
         self.assertEqual([n["opening"] for n in second["nozzles"]], [121125, 220000, 0])
 
+    def test_owner_can_enter_missing_and_new_nozzle_readings_during_a_shift(self):
+        self.login()
+        settings = "/api/owner/settings"
+        shift_path = "/api/manager/shift"
+        shift = self.expect(200, shift_path, {"openings": {"1": 100}, "opening_cash": 0, "allow_pending_openings": True})
+        self.expect(200, settings, {"nozzle": {"code": "M2-P01", "fuel": "Petrol"}})
+        nozzles = self.expect(200, settings)["setup"]["nozzles"]
+        self.assertEqual([n["opening_locked"] for n in nozzles], [True, False, False])
+        self.expect(200, settings, {"nozzle_openings": {"2": "200.125", "3": "300"}})
+        self.expect(409, settings, {"nozzle_openings": {"2": "201"}})
+        active = self.expect(200, shift_path)["active"]["nozzles"]
+        self.assertEqual([n["opening"] for n in active], [100000, 200125])
+        self.assertEqual(active[1]["opening_source"], "owner")
+        manager = f"/api/manager/shifts/{shift['id']}"
+        till = self.expect(200, manager + "/tills")
+        closed = self.expect(200, manager + "/tills", {
+            "action": "close", "version": till["mine"]["version"], "opening_cash": 0, "counted": 0,
+        })
+        self.expect(200, manager + "/submit", {
+            "closings": {"1": 101, "2": 202}, "collections": {}, "till_revision": closed["revision"],
+        })
+        following = self.expect(200, shift_path)["setup"]["nozzles"]
+        self.assertEqual([n["opening"] for n in following], [101000, 202000, 300000])
+
     def test_managers_prepare_opening_readings_together(self):
         self.login()
         credentials = {"identifier": "9000000003", "password": "AnotherManagerPass!"}

@@ -1072,14 +1072,13 @@ function showSettings({setup, can_edit_opening_stock: canEditStock, shift_open: 
     <section class="card card-flow full-width-card"><header class="section-head"><div><h2>Nozzles</h2><p>Choose a machine when you add or edit a nozzle. Managers will see it under that machine.</p></div></header>
       ${setup.nozzles.length ? `<form id="nozzle-openings" class="business-form">
         <h3>Nozzle meter readings</h3>
-        <p class="quiet">${shiftOpen ? "For closing readings on the open shift, use Operations." : "Enter the full meter reading for each new nozzle. After its first shift, the last submitted closing reading carries forward."}</p>
+        <p class="quiet">${shiftOpen ? "Fill in any missing opening readings here. Readings for newly added nozzles apply to the next shift. Enter closing readings in Operations." : "Enter the full meter reading for each new nozzle. After its first shift, the last submitted closing reading carries forward."}</p>
         <div class="nozzle-list">${setup.nozzles.map(nozzle => `<div class="nozzle-row">
           <div><strong id="nozzle-code-${nozzle.id}">${safe(nozzle.code)}</strong> ${fuelTag(nozzle.fuel)}
             <button id="rename-nozzle-${nozzle.id}" class="text-button" type="button" aria-label="Edit nozzle ${safe(nozzle.code)}">Edit nozzle</button>
             <small id="nozzle-machine-${nozzle.id}">${safe(nozzle.machine_name || "")}</small>
           </div>
-          ${nozzle.opening_locked && nozzle.opening === null ? '<span class="quiet">Available after this shift</span>'
-            : numberField(nozzle.code + " " + nozzle.opening_label + " (L)", String(nozzle.id), {
+          ${numberField(nozzle.code + " " + nozzle.opening_label + " (L)", String(nozzle.id), {
                 step: "0.001", value: nozzle.opening === null ? undefined : decimal(nozzle.opening, 1000),
                 readonly: nozzle.opening_locked, placeholder: "Enter meter reading",
               })}
