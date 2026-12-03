@@ -415,9 +415,9 @@ async function showManagerReview(form,active,draft){
   const payload=managerPayload(form,active);
   const otherIncomplete = active.nozzles.some(nozzle => {
     const input = form.elements["closing_" + nozzle.id];
-    const value = input.value.trim();
-    return input.type === "hidden" && (!/^\d+(?:\.\d{1,3})?$/.test(value) ||
-      Number(value) > 1000000000 || Math.round(Number(value) * 1000) < nozzle.opening);
+    const value = Number(input.value);
+    return input.type === "hidden" && (!input.value.trim() || !Number.isFinite(value) ||
+      value > 1000000000 || Math.round(value * 1000) < nozzle.opening);
   });
   if (otherIncomplete) throw Error("Other nozzles still need valid closing readings before the station shift can be submitted.");
   const amounts=Object.fromEntries(Object.entries(payload.collections).map(([key,value])=>[key,Math.round(Number(value||0)*100)]));
