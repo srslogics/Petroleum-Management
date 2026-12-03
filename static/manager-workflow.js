@@ -226,7 +226,7 @@ function showManagerEntry(active) {
     ${heading((managerShiftLabel(active.shift_slot) || "Shift #" + active.id) + " · " + businessDay(active.business_date), "Shift entries")}
     <form id="close-shift" class="manager-entry-form" novalidate>
       <p id="manager-step-progress" class="manager-step-progress"></p>
-    <section id="manager-panel-meters" class="card card-flow manager-panel"><header class="section-head"><div><h2>Closing readings</h2><p>Enter the meter reading for each nozzle when you finish selling fuel.</p></div><button id="manager-choose-nozzles" type="button" class="secondary">My nozzles</button></header>
+    <section id="manager-panel-meters" class="card card-flow manager-panel"><header class="section-head"><div><h2>Closing readings</h2><p>Enter the meter reading for each nozzle when you finish selling fuel.</p></div>${active.independent ? "" : '<button id="manager-choose-nozzles" type="button" class="secondary">My nozzles</button>'}</header>
     <p id="manager-nozzle-count" class="quiet" role="status"></p><p id="manager-nozzles-empty" hidden>Choose My nozzles to show the meters you’re working on.</p><div class="nozzle-list">${managerMachineSections(active.nozzles, nozzle => managerMeterRow(nozzle, active.rates))}</div>
 
     </section>
@@ -290,7 +290,7 @@ function showManagerEntry(active) {
     </div>`);
   const form=document.querySelector('#close-shift');
   showManagerNozzleSelection(form, active);
-  listen("manager-choose-nozzles", () => chooseManagerNozzles(form, active));
+  if (!active.independent) listen("manager-choose-nozzles", () => chooseManagerNozzles(form, active));
   form.addEventListener("click", event => {
     const button = event.target.closest("[data-opening-nozzle]");
     if (button) openActiveNozzle(form, active, active.nozzles.find(nozzle => nozzle.id === Number(button.dataset.openingNozzle)));
@@ -488,7 +488,7 @@ function bindShiftDraft(form, active) {
   };
 
   const chooseNext = async () => {
-    const current = await api("/shift");
+    const current = await api("/shift?mode=personal");
     if (!stopped && form.isConnected && current.active?.id !== active.id) {
       showManager(current);
       showBusinessNotice("The previous shift has already been submitted.");
@@ -612,11 +612,11 @@ async function reviewManagerWork(form, active, draft) {
   bindForm("manager-finish-work", async () => {
     await draft.save();
     if (draft.isDirty() || draft.conflicted()) throw Error("Save your entries online before finishing.");
-    const result = await api("/shifts/" + active.id + "/finish-work", {action: "finish", draft_version: draft.version()});
+    const result = await api("/shifts/" + active.id + "/finish-work", {action: "finish", personal: true, draft_version: draft.version()});
     dialog.close();
     draft.finish();
     await showHome();
-    if (result.closed) showBusinessNotice("Shift closed. You can choose the next shift.");
+    if (result.closed) showBusinessNotice("Your shift is closed. Choose your next shift.");
   });
 }
 

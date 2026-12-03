@@ -78,7 +78,15 @@ def till_route(db, user, method, shift_id, body, *, fail, number, note, mapping,
             fail("Shift not found.", 404)
         if shift["submitted_at"]:
             fail("This shift has already been submitted.", 409)
-        if not json.loads(shift["opening_json"]).get("per_till"):
+        opening = json.loads(shift["opening_json"])
+        if opening.get("independent") and opening["manager_id"] != manager_id:
+            fail("Shift not found.", 404)
+        if method == "POST" and db.execute("""SELECT 1 FROM manager_shift_finishes f
+                WHERE f.shift_id = ? AND f.manager_id = ?
+                  AND (? OR EXISTS (SELECT 1 FROM manager_meter_handoffs h WHERE h.shift_id = f.shift_id))""",
+                (shift_id, manager_id, bool(opening.get("independent")))).fetchone():
+            fail("This shift has been handed over for reconciliation.", 409)
+        if not opening.get("per_till"):
             fail("This shift uses a single cash count. Individual tills start with the next shift.", 409)
         tills = load_tills(db, shift_id)
         if method == "GET":
