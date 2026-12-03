@@ -385,7 +385,7 @@ async function showHome() {
   showManager(state);
 }
 
-function showManager(state, {openingCash = "0.00", unsaved = {}} = {}) {
+function showManager(state, {openingCash = "0.00", unsaved = {}, selectedSlot = state.shift_slot} = {}) {
   if (state.active) {
     showManagerEntry(state.active);
     return;
@@ -396,29 +396,32 @@ function showManager(state, {openingCash = "0.00", unsaved = {}} = {}) {
   const editableIds = new Set(editable.map(nozzle => nozzle.id));
   const openingValue = nozzle => nozzle.opening === null ? "" : decimal(nozzle.opening, 1000);
   const afterShift = state.last?.id ?? null;
-  shell(`${heading("Station operations", "Open a shift", "Tap Open shift to start your till. If someone has already started the shift, tap Join open shift.")}
+  shell(`${heading("Station operations", "Open a shift", "Choose your shift and enter your opening cash. If the shift is already running, tap Join open shift.")}
     ${lastSubmission ? `<div class="success" role="status">Shift #${lastSubmission.id} submitted by ${safe(lastSubmission.submitter)}.</div>` : ""}
     <form id="open-shift" class="work-grid">
+      <label class="manager-shift-choice">Choose your shift<select name="shift_slot" required>
+        ${shiftWindows.map((_, index) => `<option value="${index + 1}" ${selectedSlot === index + 1 ? "selected" : ""}>${managerShiftLabel(index + 1)}</option>`).join("")}
+      </select></label>
       <section class="card">
         <header class="section-head"><div><h2>Opening readings</h2>
           <p>${editable.length ? "Enter the meter reading for each nozzle you’ll use, before you sell fuel from it. You can add more readings after opening the shift." : "Check the readings shown, then tap Open shift."}</p>
         </div><span class="count">${setup.nozzles.length} nozzles</span></header>
-        <div class="nozzle-list">${setup.nozzles.map(nozzle => `<div class="nozzle-row">
-          <div><strong>${safe(nozzle.code)}</strong> ${fuelTag(nozzle.fuel)}
+        <div class="nozzle-list">${managerMachineSections(setup.nozzles, nozzle => `<div class="nozzle-row">
+          <div><strong translate="no">${safe(nozzle.code)}</strong> ${managerFuelTag(nozzle.fuel)}
           <small>${nozzle.opening_source === "manager" ? `Saved by ${safe(nozzle.opening_saved_by)} · ${volume(nozzle.opening)}`
             : nozzle.opening_source === "owner" ? "Set by owner" : nozzle.opening === null ? "Needs a reading" : "Carried forward"}</small></div>
           ${numberField("Opening reading (L)", "opening_" + nozzle.id, {
             step: "0.001", readonly: !editableIds.has(nozzle.id), placeholder: "Enter meter reading",
             value: unsaved[nozzle.id] ?? (openingValue(nozzle) || undefined),
           })}
-        </div>`).join("")}</div>
+        </div>`)}</div>
         <div class="opening-reading-actions">
           ${editable.length ? '<button class="secondary" type="submit" value="save-readings" formnovalidate>Save readings</button>' : ""}
           <button id="refresh-opening-readings" class="text-button" type="button">Refresh readings</button>
         </div>
       </section>
       <section class="card card-flow shift-start"><h2>Selling rates</h2><dl class="key-values">
-        ${fuelNames.map(fuel => `<div><dt>${fuel}</dt><dd>${setup.fuels[fuel].rate ? money(setup.fuels[fuel].rate) + " / L" : "Not set"}</dd></div>`).join("")}
+        ${fuelNames.map(fuel => `<div><dt>${managerFuelName(fuel)}</dt><dd>${setup.fuels[fuel].rate ? money(setup.fuels[fuel].rate) + " / L" : "Not set"}</dd></div>`).join("")}
       </dl>
       ${numberField("Opening cash in your till (₹)", "opening_cash", {required: true, value: openingCash})}
       <p class="quiet">Count the cash already in your till. Enter 0 if it is empty.</p>
@@ -454,7 +457,7 @@ function showManager(state, {openingCash = "0.00", unsaved = {}} = {}) {
             (nozzle.opening === null || nozzle.opening_source === "manager")) pending[nozzle.id] = reading;
       }
     }
-    showManager(current, {openingCash: form.elements.opening_cash.value, unsaved: pending});
+    showManager(current, {openingCash: form.elements.opening_cash.value, unsaved: pending, selectedSlot: Number(form.elements.shift_slot.value)});
   };
   listen("join-open-shift", async () => {
     if (!await join() && form.isConnected) throw Error("There is no open shift yet. Tap Open shift if you’re starting now.");
@@ -483,6 +486,7 @@ function showManager(state, {openingCash = "0.00", unsaved = {}} = {}) {
       } else {
         const active = await api("/shift", {
           after_shift: afterShift, opening_changes, opening_cash: form.elements.opening_cash.value, allow_pending_openings: true,
+          shift_slot: Number(form.elements.shift_slot.value),
         });
         if (!form.isConnected) return;
         lastSubmission = undefined;
@@ -529,6 +533,7 @@ function showClosing(active, original = null, source = "home") {
             <header class="section-head"><div><h2>Collections and till</h2><p>Enter totals directly or add detailed entries above. Totals with entries are calculated automatically.</p></div></header>
             <div class="field-grid">
               ${editableMethods.map(key => numberField(methodNames[key] + " (₹)", key)).join("")}
+              ${Object.entries(fleetMethods).map(([key, label]) => numberField(label + " (₹)", key)).join("")}
               ${tills.length ? "" : numberField("Till expenses (₹)", "expenses") + numberField("Actual cash counted (₹)", "counted", {required: true})}
             </div>
             <label>Expense note <span class="quiet">(optional)</span><textarea name="expense_note" maxlength="250" rows="2"></textarea></label>
@@ -564,6 +569,7 @@ function showClosing(active, original = null, source = "home") {
       closings: Object.fromEntries(active.nozzles.map(nozzle => [nozzle.id, values["closing_" + nozzle.id]])),
       deliveries: byFuel("delivery_"), physical: byFuel("physical_"),
       collections: Object.fromEntries(editableMethods.map(key => [key, values[key]])),
+      fleet_payments: Object.fromEntries(Object.keys(fleetMethods).map(key => [key, values[key]])),
       till_corrections: tills.length ? Object.fromEntries(tills.map(till => [till.manager_id,
         Object.fromEntries(["opening_cash", "counted"].map(key => [key, values["till_" + key + "_" + till.manager_id]]))])) : undefined,
       expenses: values.expenses, counted: values.counted, expense_note: values.expense_note,
@@ -617,13 +623,17 @@ function updatePreview(form, active) {
   }
   const sales = hasAllReadings ? fuelNames.reduce((total, fuel) =>
     total + Number((sold[fuel] * BigInt(active.rates[fuel]) + 500n) / 1000n), 0) : null;
+  for (const fuel of fuelNames) {
+    const display = document.getElementById("manager-litres-" + fuel);
+    if (display) display.textContent = hasAllReadings ? volume(Number(sold[fuel])) : "—";
+  }
   const tillTotals = active.per_till ? active.tillState?.totals : active.tills?.length ? correctedTillTotals(form, active.tills) : null;
   const cash = form.elements.cash ? inputAmount(form, "cash", 100) : tillTotals?.cash ?? null;
   const expenses = form.elements.expenses ? inputAmount(form, "expenses", 100) : tillTotals?.expenses ?? null;
   const counted = form.elements.counted ? inputAmount(form, "counted", 100, true) : tillTotals?.counted ?? null;
   const opening = active.per_till || active.tills?.length ? tillTotals?.opening_cash ?? null : 0;
   const expected = [opening, cash, expenses].includes(null) ? null : opening + cash - expenses;
-  const collections = [cash, ...Object.keys(methodNames).filter(key => key !== "cash" && form.elements[key])
+  const collections = [cash, ...Object.keys({...methodNames, ...fleetMethods}).filter(key => key !== "cash" && form.elements[key])
     .map(key => inputAmount(form, key, 100))];
   const collectionTotal = collections.includes(null) ? null : collections.reduce((total, amount) => total + amount, 0);
   showMetric("metered", sales);
@@ -803,6 +813,7 @@ function showReport(shift, source = "home") {
   const sourceLabel = { home: "Overview", "daily-report": "Daily report", operations: "Operations", exceptions: "Exceptions" }[source];
   const cashRows = [
     ...Object.entries(methodNames).map(([method, label]) => [label, shift.collections[method]]),
+    ...Object.entries(shift.fleet_payments || {}).map(([method, amount]) => [fleetMethods[method], amount]),
     ["Total collections", shift.collection_total],
     ["Collections − metered sales", shift.collection_difference, true],
     ["Till expenses", shift.expenses],
@@ -956,7 +967,7 @@ function showSettings({setup, can_edit_opening_stock: canEditStock, shift_open: 
         ${openingStockFields(setup, !canEditStock)}
       </div>${canEditStock ? errorbox + '<button class="primary">Save opening stock</button>' : ""}</form>
     </section>
-    <section class="card card-flow full-width-card"><header class="section-head"><div><h2>Nozzles</h2><p>Manage the nozzles used for shift readings.</p></div></header>
+    <section class="card card-flow full-width-card"><header class="section-head"><div><h2>Nozzles</h2><p>Start a nozzle name with M1 or M2 to put it under that machine in the Manager app. For example, M1-N1 or M2-N2.</p></div></header>
       ${setup.nozzles.length ? `<form id="nozzle-openings" class="business-form">
         <h3>Nozzle meter readings</h3>
         <p class="quiet">${shiftOpen ? "For closing readings on the open shift, use Operations." : "Enter the full meter reading for each new nozzle. After its first shift, the last submitted closing reading carries forward."}</p>

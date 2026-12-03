@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 from wsgiref.util import setup_testing_defaults
 from wsgiref.validate import validator
 
-from app import create_app, reset_owner, setup_owner
+from app import create_app, reset_owner, setup_owner, shift_slot
 from database import TursoDatabase, encode_arg, open_db
 
 
@@ -76,6 +76,12 @@ class WorkflowTest(unittest.TestCase):
         actual, body = self.browser.request(path, data, **kwargs)
         self.assertEqual(actual, status, body)
         return body
+
+    def test_scheduled_shift_boundaries_in_station_time(self):
+        for clock, expected in (("07:59:59", 3), ("08:00:00", 1), ("13:59:59", 1),
+                                ("14:00:00", 2), ("19:59:59", 2), ("20:00:00", 3), ("00:00:00", 3)):
+            with self.subTest(clock=clock):
+                self.assertEqual(shift_slot(f"2026-11-22T{clock}+05:30"), expected)
 
     def login(self):
         manager = {"email": "manager@demo.local", "password": "ManagerDemo123!"}

@@ -290,6 +290,9 @@ function revisionComparison(item) {
       rows[label + ' closing cash count'] = money(till.counted);
     }
     Object.keys(methodNames).forEach(method => { rows[methodNames[method] + ' collections'] = money(report.collections[method]); });
+    for (const [method, label] of Object.entries(fleetMethods)) {
+      rows[label + ' collections'] = money(report.fleet_payments?.[method] || 0);
+    }
     report.nozzles.forEach(nozzle => { rows[nozzle.code + ' closing meter'] = volume(nozzle.closing); });
     fuelNames.forEach(fuel => {
       rows[fuel + ' delivered'] = volume(report.fuels[fuel].delivery);
@@ -321,6 +324,7 @@ function fillCorrectionForm(form, shift) {
     put('physical_' + fuel, shift.fuels[fuel].physical === null ? '' : shift.fuels[fuel].physical / 1000);
   });
   Object.keys(methodNames).forEach(method => put(method, shift.collections[method] / 100));
+  Object.keys(fleetMethods).forEach(method => put(method, (shift.fleet_payments?.[method] || 0) / 100));
   for (const name of ['expenses','counted']) put(name, shift[name] / 100);
   put('expense_note', shift.expense_note || ''); put('shift_note', shift.shift_note || '');
   const entries = Object.fromEntries(Object.entries(shift.entries || {}).map(([category, rows]) => [category, rows.map(row => ({...row,

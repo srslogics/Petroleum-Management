@@ -38,6 +38,7 @@ ROOT = Path(__file__).resolve().parent
 TZ = ZoneInfo("Asia/Kolkata")
 FUELS = ("Petrol", "Diesel")
 METHODS = ("cash", "upi", "card", "credit")
+FLEET_METHODS = ("hp_pay", "dt_plus")
 MIN_PASSWORD_LENGTH = 15
 MAX_SESSIONS_PER_USER = 10
 JSON_BODY_LIMIT = 64 * 1024
@@ -428,8 +429,17 @@ def shift_identity(row):
     return {key: row[key] for key in ("id", "business_date", "opened_at")}
 
 
+def shift_slot(opened_at):
+    hour = datetime.fromisoformat(opened_at).astimezone(TZ).hour
+    if 8 <= hour < 14:
+        return 1
+    if 14 <= hour < 20:
+        return 2
+    return 3
+
+
 def open_shift_public(row):
-    return {**shift_identity(row), **json.loads(row["opening_json"])}
+    return {"shift_slot": shift_slot(row["opened_at"]), **shift_identity(row), **json.loads(row["opening_json"])}
 
 
 def manager_state(db, sid, *, in_write=False):
@@ -462,7 +472,7 @@ def manager_state(db, sid, *, in_write=False):
             saved = shared[ident]
             nozzle.update(opening=saved["reading"], opening_source="manager",
                           opening_saved_by=saved["manager"])
-    return {"active": None, "setup": current, "last": last}
+    return {"active": None, "setup": current, "last": last, "shift_slot": shift_slot(now())}
 
 
 def apply_manager_opening_readings(db, user, state, body):
@@ -508,6 +518,9 @@ def start_shift(db, user, body):
     manual = mapping(body.get("openings", {}), "opening readings")
     opening_cash = number(body["opening_cash"], 2, "opening cash") if "opening_cash" in body else None
     allow_pending = body.get("allow_pending_openings") is True and opening_cash is not None
+    selected_slot = body.get("shift_slot")
+    if selected_slot is not None and (type(selected_slot) is not int or selected_slot not in (1, 2, 3)):
+        fail("Choose Shift 1, Shift 2 or Shift 3.")
     with transaction(db, immediate=True):
         state = manager_state(db, sid, in_write=True)
         if state["active"]:
@@ -531,6 +544,7 @@ def start_shift(db, user, body):
                        "nozzles": setup["nozzles"],
                        "rates": {fuel: setup["fuels"][fuel]["rate"] for fuel in FUELS},
                        "per_till": opening_cash is not None,
+                       "shift_slot": selected_slot or shift_slot(opened),
                    })))
         db.execute("""DELETE FROM manager_opening_readings
                       WHERE nozzle_id IN (SELECT id FROM nozzles WHERE station_id = ?)""", (sid,))
@@ -596,7 +610,7 @@ def report(db, sid, shift_id):
     review = None
     if row["reviewed_at"]:
         review = {key: row[key] for key in ("reviewed_at", "review_note", "reviewer")}
-    return {**shift_identity(row), **json.loads(row["report_json"]),
+    return {"shift_slot": shift_slot(row["opened_at"]), **shift_identity(row), **json.loads(row["report_json"]),
             "submitted_at": row["submitted_at"], "submitter": row["submitter"], "review": review,
             "version": hashlib.sha256(row["report_json"].encode()).hexdigest(),
             "corrections": correction_list(db, sid, shift_id),
@@ -788,7 +802,11 @@ def submit_shift(db, user, shift_id, body, *, revision=False):
             opening_cash = 0
         expected = opening_cash + collections["cash"] - expenses
         sales = sum(item["sales"] for item in fuels.values())
-        collection_total = sum(collections.values())
+        fleet_input = mapping(body.get("fleet_payments", {}), "HP Pay and DT Plus payments", FLEET_METHODS)
+        fleet = original.get("fleet_payments", {}).copy() if original else {}
+        for method, amount in fleet_input.items():
+            fleet[method] = number(amount, 2, method.replace("_", " "), optional=True) or 0
+        collection_total = sum(collections.values()) + sum(fleet.values())
         payload = {
             "nozzles": draft["nozzles"], "fuels": fuels, "collections": collections,
             "expenses": expenses, "counted": counted, "expected": expected,
@@ -796,9 +814,12 @@ def submit_shift(db, user, shift_id, body, *, revision=False):
             "collection_total": collection_total, "collection_difference": collection_total - sales,
             "expense_note": note(body.get("expense_note", ""), "an expense note"),
             "shift_note": note(body.get("shift_note", ""), "shift notes", 1000), "entries": entries,
+            "shift_slot": draft.get("shift_slot", shift_slot(row["opened_at"])),
         }
         if tills:
             payload.update(tills=tills, opening_cash=opening_cash)
+        if any(fleet.values()):
+            payload["fleet_payments"] = dict.fromkeys(FLEET_METHODS, 0) | fleet
         if revision:
             prior_review = db.execute("SELECT * FROM reviews WHERE shift_id = ?", (shift_id,)).fetchone()
             db.execute("""INSERT INTO shift_revisions(station_id, shift_id, user_id, created_at, reason, original_json, replacement_json, original_review)
@@ -916,6 +937,7 @@ def daily_owner_report(db, sid, selected, *, in_write=False):
         for fuel in FUELS
     }
     payments = dict.fromkeys(METHODS, 0)
+    fleet = dict.fromkeys(FLEET_METHODS, 0)
     till = dict.fromkeys(("opening_cash", "expenses", "expected", "counted", "cash_difference", "shortage", "overage"), 0)
     shifts = []
     nozzles = {}
@@ -923,6 +945,8 @@ def daily_owner_report(db, sid, selected, *, in_write=False):
         payload = json.loads(row["report_json"])
         for method in METHODS:
             payments[method] += payload["collections"].get(method, 0)
+        for method, amount in payload.get("fleet_payments", {}).items():
+            fleet[method] += amount
         for field in ("expenses", "expected", "counted", "cash_difference"):
             till[field] += payload[field]
         till["opening_cash"] += payload.get("opening_cash", 0)
@@ -953,12 +977,13 @@ def daily_owner_report(db, sid, selected, *, in_write=False):
         shifts.append({key: row[key] for key in fields} | {
             key: payload[key] for key in ("expenses", "expected", "counted", "cash_difference", "sales", "collection_difference", "expense_note")
         } | {"payments": {method: payload["collections"].get(method, 0) for method in METHODS},
+             "shift_slot": payload.get("shift_slot", shift_slot(row["opened_at"])), "fleet_payments": payload.get("fleet_payments", {}),
              "tills": payload.get("tills", []),
              "entries": payload.get("entries", {}), "shift_note": payload.get("shift_note", "")})
     sales = sum(fuel["sales"] for fuel in fuels.values())
-    accounted = sum(payments.values())
+    accounted = sum(payments.values()) + sum(fleet.values())
     return {
-        "date": selected, "payments": payments, "till": till, "fuels": fuels, "shifts": shifts,
+        "date": selected, "payments": payments, "fleet_payments": fleet, "till": till, "fuels": fuels, "shifts": shifts,
         "nozzles": list(nozzles.values()), "sales": sales, "litres": sum(fuel["litres"] for fuel in fuels.values()),
         "receipts": accounted - payments["credit"], "accounted": accounted, "sales_difference": accounted - sales,
     }
