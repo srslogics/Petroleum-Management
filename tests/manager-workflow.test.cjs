@@ -299,8 +299,8 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
 
   await page.getByRole('button', {name:'Payments', exact:true}).click();
   assert.equal(await page.getByLabel('Cash collected (₹)', {exact:true}).count(), 0);
-  await page.getByRole('button', {name:'Review entries', exact:true}).click();
-  await page.locator('#close-shift .form-error').getByText('Close every open till', {exact:false}).waitFor();
+  await page.getByRole('button', {name:'Review my work', exact:true}).click();
+  await page.locator('#close-shift .form-error').getByText('Open My till and close your till before finishing.', {exact:true}).waitFor();
 
   await Promise.all([page, second].map(tab => tab.getByRole('button', {name:'My till', exact:true}).click()));
   await review.getByLabel('Cash collected (₹)', {exact:true}).fill('500');
@@ -362,10 +362,31 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Marathi shift at 320px');
   await shiftLanguage.selectOption('en');
   await page.getByRole('button', {name:'My nozzles', exact:true}).waitFor();
-  await page.getByRole('button', {name:'Review entries', exact:true}).click();
-  await review.getByRole('heading', {name:'Review shift entries'}).waitFor();
+  // Leave another nozzle's closing reading missing. The manager can still finish their own work.
+  let meterState = await (await ownerContext.request.get(origin + '/api/owner/shifts/2/meters')).json();
+  assert.equal((await ownerContext.request.post(origin + '/api/owner/shifts/2/meters', {
+    data:{version:meterState.version, closings:{4:''}},
+  })).status(), 200);
+  await page.getByRole('button', {name:'Review my work', exact:true}).click();
+  await review.getByRole('heading', {name:'Review my work'}).waitFor();
   assert.equal(await review.getByRole('rowheader', {name:'M2-N2', exact:true}).count(), 0);
-  await review.getByRole('button', {name:'Submit shift closing'}).click();
+  await review.getByRole('button', {name:'Finish my work'}).click();
+  await page.getByText('Your work is saved. The owner can finish the station shift.').waitFor();
+  assert.equal((await (await context.request.get(origin + '/api/manager/shift')).json()).active.id, 2);
+  await openShift.getByRole('button', {name:'Review and close shift'}).click();
+  const closingReview = owner.getByRole('dialog', {name:'Review station shift'});
+  await closingReview.getByText('Add meter readings for M2-N2', {exact:false}).waitFor();
+  assert.ok(await closingReview.getByRole('button', {name:'Close station shift', exact:true}).isDisabled());
+  await closingReview.getByRole('button', {name:'Close dialog'}).click();
+  await openShift.getByRole('button', {name:'Enter closing meter readings'}).click();
+  const ownerMeters = owner.getByRole('dialog', {name:'Closing meter readings'});
+  await ownerMeters.getByLabel('M2-N2 closing reading (L)', {exact:true}).fill('800.5');
+  await ownerMeters.getByRole('button', {name:'Save closing readings', exact:true}).click();
+  await ownerMeters.waitFor({state:'hidden'});
+  await openShift.getByRole('button', {name:'Review and close shift'}).click();
+  await closingReview.getByRole('button', {name:'Close station shift', exact:true}).click();
+  await owner.getByText('Station shift closed. It is now in the Daily report.').waitFor();
+  await page.getByRole('button', {name:'Refresh shift', exact:true}).click();
   await page.getByRole('heading', {name:'Open a shift', exact:true}).waitFor();
   await owner.getByRole('button', {name:'Daily report', exact:true}).click();
   const secondShiftPanel = owner.locator('#daily-shift-2');

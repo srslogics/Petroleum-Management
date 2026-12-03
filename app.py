@@ -32,7 +32,7 @@ from manager_drafts import DRAFT_SCHEMA, draft_route, draft_query, save_draft, u
 from outgoings import OUTGOING_SCHEMA, Ledger, outgoing_route
 from database import TursoDatabase, execute_many, open_db, read_snapshot, transaction
 from station_items import ITEM_SCHEMA, station_items_route
-from shift_tills import TILL_SCHEMA, add_till, report_tills, till_route
+from shift_tills import TILL_SCHEMA, add_till, load_tills, report_tills, till_revision, till_route
 
 ROOT = Path(__file__).resolve().parent
 TZ = ZoneInfo("Asia/Kolkata")
@@ -718,7 +718,7 @@ def save_shift_credit(db, user, body, credit_id=None):
     return {"ok": True}
 
 
-def submit_shift(db, user, shift_id, body, *, revision=False):
+def submit_shift(db, user, shift_id, body, *, revision=False, from_draft=False):
     sid = user["station_id"]
     with transaction(db, immediate=True):
         row = db.execute("SELECT * FROM shifts WHERE id = ? AND station_id = ?", (shift_id, sid)).fetchone()
@@ -726,6 +726,25 @@ def submit_shift(db, user, shift_id, body, *, revision=False):
             fail("Shift not found.", 404)
         if row["submitted_at"] and not revision:
             fail("This shift has already been submitted.", 409)
+        draft = json.loads(row["opening_json"])
+        if from_draft:
+            if not draft.get("per_till"):
+                fail("This shift uses the manager’s closing form.", 409)
+            saved = unpack_draft(db.execute(*draft_query(sid, shift_id)).fetchone())
+            if type(body.get("draft_version")) is not int or body["draft_version"] != saved["version"]:
+                fail("The shift entries changed. Reopen the review to see the latest figures.", 409)
+            data = saved["data"] or {"values": {}, "entries": {}}
+            values = data["values"]
+            body = {
+                "till_revision": body.get("till_revision"),
+                "closings": {str(nozzle["id"]): values.get(f"closing_{nozzle['id']}") for nozzle in draft["nozzles"]},
+                "collections": {method: values.get(method) for method in ("upi", "card")},
+                "fleet_payments": {method: values.get(method) for method in FLEET_METHODS},
+                "deliveries": {fuel: values.get("delivery_" + fuel) for fuel in FUELS},
+                "physical": {fuel: values.get("physical_" + fuel) for fuel in FUELS},
+                "shift_note": values.get("shift_note", ""),
+                "entries": data["entries"],
+            }
         payment_limit = 100
         original = None
         if revision:
@@ -757,7 +776,6 @@ def submit_shift(db, user, shift_id, body, *, revision=False):
             if saved or "draft_version" in body:
                 if type(body.get("draft_version")) is not int or body.get("draft_version") != (saved["version"] if saved else 0):
                     fail("This draft changed elsewhere. Reload the saved entries before submitting.", 409)
-        draft = json.loads(row["opening_json"])
         pending = [nozzle["code"] for nozzle in draft["nozzles"] if nozzle["opening"] is None]
         if pending:
             fail("Add the opening readings before submitting: " + ", ".join(pending) + ".", 409)
@@ -1124,14 +1142,26 @@ def shift_meter_readings(db, user, method, shift_id, body):
         if shift["submitted_at"]:
             fail("This shift has already been submitted. Open its report to correct readings.", 409)
         draft = unpack_draft(db.execute(*draft_query(sid, shift_id)).fetchone())
-        nozzles = json.loads(shift["opening_json"])["nozzles"]
+        opening = json.loads(shift["opening_json"])
+        nozzles = opening["nozzles"]
         data = draft["data"] or {"values": {}, "entries": {}}
         if method == "GET":
-            return {"version": draft["version"], "nozzles": [
+            tills = load_tills(db, shift_id) if opening.get("per_till") else []
+            return {"version": draft["version"], "till_revision": till_revision(tills), "tills": tills,
+                    "nozzles": [
                 {**nozzle, "closing": data["values"].get(f'closing_{nozzle["id"]}', "")} for nozzle in nozzles]}
         if type(body.get("version")) is not int or body["version"] != draft["version"]:
             fail("The shift draft changed. Close this form and reopen it to load the latest readings.", 409)
         by_id = {str(nozzle["id"]): nozzle for nozzle in nozzles}
+        openings = mapping(body.get("openings", {}), "opening readings", by_id)
+        for key, value in openings.items():
+            nozzle = by_id[key]
+            if nozzle["opening"] is not None:
+                fail(f'{nozzle["code"]} already has an opening reading. Reopen this form.', 409)
+            nozzle.update(opening=number(value, 3, f'{nozzle["code"]} opening reading'),
+                          opening_source="owner", opening_saved_by=user["name"])
+        if openings:
+            db.execute("UPDATE shifts SET opening_json = ? WHERE id = ?", (json.dumps(opening), shift_id))
         readings = mapping(body.get("closings"), "closing readings", by_id)
         for key, value in readings.items():
             nozzle = by_id[key]
@@ -1140,12 +1170,12 @@ def shift_meter_readings(db, user, method, shift_id, body):
             if reading is None:
                 data["values"].pop(field, None)
             elif nozzle["opening"] is None:
-                fail(f'{nozzle["code"]} still needs an opening reading in the Manager app.', 409)
+                fail(f'Enter the opening reading for {nozzle["code"]} first.', 409)
             elif reading < nozzle["opening"]:
                 fail(f'{nozzle["code"]} closing reading must be at least its opening reading.')
             else:
                 data["values"][field] = str(Decimal(reading).scaleb(-3))
-        return (save_draft(db, user, shift_id, draft["version"], data, now) if readings
+        return (save_draft(db, user, shift_id, draft["version"], data, now) if readings or openings
                 else {"version": draft["version"]})
 
 
@@ -1863,6 +1893,9 @@ class Request:
             if draft is not None:
                 return draft
         if role == "owner":
+            closing = re.fullmatch(r"/shifts/([0-9]{1,18})/close-from-draft", route)
+            if closing and method == "POST":
+                return submit_shift(db, user, int(closing[1]), data, from_draft=True)
             meters = re.fullmatch(r"/shifts/([0-9]{1,18})/meters", route)
             if meters:
                 return shift_meter_readings(db, user, method, int(meters[1]), data)

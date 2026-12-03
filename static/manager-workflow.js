@@ -242,7 +242,7 @@ function showManagerEntry(active){
       </details>
     </section>
     <section id="manager-panel-expenses" class="card card-flow manager-panel" hidden>${perTill ? "" : `<header class="section-head"><div><h2>Till expenses</h2><p>Record only expenses paid from this shift’s cash.</p></div></header>${numberField('Till expenses (₹)','expenses')}<label>Expense note (optional)<textarea name="expense_note" maxlength="250" rows="2"></textarea></label><details class="manager-optional business-record"><summary><span>Individual expenses (optional)</span></summary><div class="record-body">${entrySection('expenses','Expense entries','Detailed entries replace the expense total.')}</div></details>`}<label>Shift note (optional)<textarea name="shift_note" maxlength="1000" rows="3" placeholder="Tell the owner about anything that needs attention"></textarea></label></section>
-    </div><aside class="card card-flow reconciliation manager-totals"><h2>Shift totals</h2><dl class="key-values"><div><dt>Sales from the meters</dt><dd id="metered">—</dd></div>${fuelNames.map(fuel => `<div><dt>${managerFuelName(fuel)} sold</dt><dd id="manager-litres-${fuel}">—</dd></div>`).join('')}<div><dt>Total payments received</dt><dd id="collections-total">—</dd></div><div><dt>Payments minus sales</dt><dd id="collections-diff">—</dd></div></dl><p class="form-help">The owner records fuel given on credit and checks any difference.</p><dl class="key-values">${perTill ? '<div><dt>Opening cash</dt><dd id="opening-cash">—</dd></div>' : ""}<div><dt>Cash collected</dt><dd id="cash">—</dd></div><div><dt>Till expenses</dt><dd id="expenses">—</dd></div><div><dt>Expected cash</dt><dd id="expected">—</dd></div><div><dt>Counted cash</dt><dd id="counted">—</dd></div></dl><div class="result"><div><strong>Cash difference</strong><small>Cash you counted minus expected cash</small></div><output id="variance">—</output></div>${errorbox}<button class="primary">Review entries</button><p class="quiet submit-help">Tap Review entries to check your work before sending it.</p></aside></div>
+    </div><aside class="card card-flow reconciliation manager-totals"><h2>Shift totals</h2><dl class="key-values"><div><dt>Sales from the meters</dt><dd id="metered">—</dd></div>${fuelNames.map(fuel => `<div><dt>${managerFuelName(fuel)} sold</dt><dd id="manager-litres-${fuel}">—</dd></div>`).join('')}<div><dt>Total payments received</dt><dd id="collections-total">—</dd></div><div><dt>Payments minus sales</dt><dd id="collections-diff">—</dd></div></dl><p class="form-help">The owner records fuel given on credit and checks any difference.</p><dl class="key-values">${perTill ? '<div><dt>Opening cash</dt><dd id="opening-cash">—</dd></div>' : ""}<div><dt>Cash collected</dt><dd id="cash">—</dd></div><div><dt>Till expenses</dt><dd id="expenses">—</dd></div><div><dt>Expected cash</dt><dd id="expected">—</dd></div><div><dt>Counted cash</dt><dd id="counted">—</dd></div></dl><div class="result"><div><strong>Cash difference</strong><small>Cash you counted minus expected cash</small></div><output id="variance">—</output></div>${errorbox}<button class="primary">${perTill ? "Review my work" : "Review entries"}</button><p class="quiet submit-help">${perTill ? "Review your nozzles and till. The owner closes the station shift." : "Tap Review entries to check your work before sending it."}</p></aside></div>
     ${perTill ? "" : managerCashCounter()}</form>`);
   const form=document.querySelector('#close-shift');
   showManagerNozzleSelection(form, active);
@@ -265,7 +265,7 @@ function showManagerEntry(active){
   } else bindManagerCash(form);
   listen("manager-import-figures",()=>openShiftImports(active,form,draft));
   listen("manager-read-document",async()=>{automationData=await api("/automation");openDocumentReader({active,form,draft});});
-  bindForm('close-shift',async()=>showManagerReview(form,active,draft));
+  bindForm('close-shift', async () => perTill ? reviewManagerWork(form, active, draft) : showManagerReview(form, active, draft));
 }
 function bindShiftDraft(form, active) {
   const saved = active.draft || {version: 0, data: null};
@@ -449,6 +449,34 @@ function bindManagerCash(form){
   dialog.addEventListener('input',update);
   listen('manager-cash-apply',()=>{for(const input of dialog.querySelectorAll('input'))if(!input.checkValidity()){input.reportValidity();return;}form.elements.counted.value=(total()/100).toFixed(2);dialog.close();form.elements.counted.dispatchEvent(new Event('input',{bubbles:true}));});
 }
+async function reviewManagerWork(form, active, draft) {
+  await refreshManagerOpenings(form, active);
+  const till = (await refreshManagerTills(active, form))?.mine;
+  if (!form.isConnected) return;
+  if (!till?.closed_at || readTillDraft(active)) throw Error("Open My till and close your till before finishing.");
+  if (!await draft.refresh() || !form.isConnected) {
+    if (form.isConnected) throw Error("Save your entries online before finishing.");
+    return;
+  }
+  const nozzles = managerVisibleNozzles(active);
+  if (nozzles.some(nozzle => nozzle.opening === null)) throw Error("Add the opening readings for your nozzles.");
+  if (!form.reportValidity()) return;
+  const rows = nozzles.map(nozzle => `<tr><th scope="row">${safe(nozzle.code)}</th><td>${volume(nozzle.opening)}</td>
+    <td>${volume(inputAmount(form, "closing_" + nozzle.id, 1000, true))}</td></tr>`).join("");
+  const dialog = moneyDialog("Review my work", `
+    <p class="money-dialog-intro">Check your meter readings and cash count. The owner will close the station shift.</p>
+    ${rows ? `<div class="table-scroll"><table class="manager-review-table"><thead><tr><th>Nozzle</th><th>Opening</th><th>Closing</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}
+    <dl class="money-entry-details"><div><dt>Counted cash</dt><dd>${money(till.counted)}</dd></div>
+      <div><dt>Cash difference</dt><dd>${money(till.cash_difference)}</dd></div></dl>
+    <form id="manager-finish-work" class="money-form">${errorbox}<button class="primary">Finish my work</button></form>`, true);
+  bindForm("manager-finish-work", async () => {
+    await draft.save();
+    if (draft.isDirty() || draft.conflicted()) throw Error("Save your entries online before finishing.");
+    dialog.close();
+    showBusinessNotice("Your work is saved. The owner can finish the station shift.");
+  });
+}
+
 async function showManagerReview(form,active,draft){
   await refreshManagerOpenings(form, active);
   if (!form.isConnected) return;
@@ -459,21 +487,7 @@ async function showManagerReview(form,active,draft){
     throw Error(yours.length ? "Add your opening readings before submitting: " + yours.map(nozzle => nozzle.code).join(", ") + "."
       : "Other nozzles still need opening readings before the station shift can be submitted.");
   }
-  const tillInfo = active.per_till ? await refreshManagerTills(active, form) : null;
-  if (!form.isConnected) return;
-  if (tillInfo && readTillDraft(active) && tillInfo.mine?.closed_at) {
-    throw Error("This tab has unsaved till figures. Open My till to check them before submitting.");
-  }
-  if (tillInfo?.open_count) {
-    const names = tillInfo.open_managers?.join(", ");
-    throw Error("Close every open till before submitting." + (names ? " Still open: " + names + "." : ""));
-  }
-  if (active.per_till && !await draft.refresh()) {
-    if (!form.isConnected) return;
-    throw Error(draft.conflicted() ? "Review the entries changed on another device before submitting." : "Save your shift entries online before reviewing.");
-  }
-  if (!form.isConnected || !form.reportValidity()) return;
-  const reviewedVersion = draft.version();
+  if (!form.reportValidity()) return;
   const payload=managerPayload(form,active);
   const otherIncomplete = active.nozzles.some(nozzle => {
     const input = form.elements["closing_" + nozzle.id];
@@ -483,21 +497,18 @@ async function showManagerReview(form,active,draft){
   });
   if (otherIncomplete) throw Error("Other nozzles still need valid closing readings before the station shift can be submitted.");
   const amounts=Object.fromEntries(Object.entries({...payload.collections, ...payload.fleet_payments}).map(([key,value])=>[key,Math.round(Number(value||0)*100)]));
-  if (tillInfo) amounts.cash = tillInfo.totals.cash;
-  const expenses = tillInfo?.totals.expenses ?? Math.round(Number(payload.expenses || 0) * 100);
-  const counted = tillInfo?.totals.counted ?? Math.round(Number(payload.counted) * 100);
-  const opening = tillInfo?.totals.opening_cash ?? 0;
-  const expected = opening + amounts.cash - expenses;
+  const expenses = Math.round(Number(payload.expenses || 0) * 100);
+  const counted = Math.round(Number(payload.counted) * 100);
+  const expected = amounts.cash - expenses;
   const reviewRows=managerVisibleNozzles(active).map(n=>`<tr><th scope="row">${safe(n.code)}</th><td>${volume(n.opening)}</td><td>${volume(Math.round(Number(payload.closings[n.id])*1000))}</td></tr>`).join('');
   const entries=Object.fromEntries(Object.entries(payload.entries).map(([category,rows])=>[category,rows.map(r=>({...r,...(category==='deliveries'?{quantity:Math.round(Number(r.quantity)*1000)}:{amount:Math.round(Number(r.amount)*100)})}))]));
-  moneyDialog('Review shift entries',`<p class="money-dialog-intro">Shift #${active.id} · ${safe(businessDay(active.business_date))}. Check these numbers. If something is wrong, tap Back to entries.</p><div class="table-scroll"><table class="manager-review-table"><thead><tr><th>Nozzle</th><th>Opening</th><th>Closing</th></tr></thead><tbody>${reviewRows}</tbody></table></div><dl class="money-entry-details">${Object.entries({...managerMethods, ...fleetMethods}).map(([key,label])=>`<div><dt>${label} collected</dt><dd>${money(amounts[key])}</dd></div>`).join('')}${tillInfo ? `<div><dt>Opening cash</dt><dd>${money(opening)}</dd></div>` : ''}<div><dt>Till expenses</dt><dd>${money(expenses)}</dd></div><div><dt>Expected cash</dt><dd>${money(expected)}</dd></div><div><dt>Counted cash</dt><dd>${money(counted)}</dd></div><div><dt>Cash difference</dt><dd>${money(counted-expected)}</dd></div>${fuelNames.map(f=>`<div><dt>${f} delivered</dt><dd>${volume(Math.round(Number(payload.deliveries[f]||0)*1000))}</dd></div><div><dt>${f} physical stock</dt><dd>${payload.physical[f]===''?'Not entered':volume(Math.round(Number(payload.physical[f])*1000))}</dd></div>`).join('')}</dl>${payload.expense_note?`<h3>Expense note</h3><p>${safe(payload.expense_note)}</p>`:''}${recordedEntries(entries,payload.shift_note)}<form id="manager-final-submit" class="money-form"><p class="money-form-hint">Tap Submit shift closing when the numbers are right. This sends the shift to the owner and closes it.</p>${errorbox}<button class="primary">Submit shift closing</button><button id="manager-edit-entries" type="button" class="secondary">Back to entries</button></form>`,true);
+  moneyDialog('Review shift entries',`<p class="money-dialog-intro">Shift #${active.id} · ${safe(businessDay(active.business_date))}. Check these numbers. If something is wrong, tap Back to entries.</p><div class="table-scroll"><table class="manager-review-table"><thead><tr><th>Nozzle</th><th>Opening</th><th>Closing</th></tr></thead><tbody>${reviewRows}</tbody></table></div><dl class="money-entry-details">${Object.entries({...managerMethods, ...fleetMethods}).map(([key,label])=>`<div><dt>${label} collected</dt><dd>${money(amounts[key])}</dd></div>`).join('')}<div><dt>Till expenses</dt><dd>${money(expenses)}</dd></div><div><dt>Expected cash</dt><dd>${money(expected)}</dd></div><div><dt>Counted cash</dt><dd>${money(counted)}</dd></div><div><dt>Cash difference</dt><dd>${money(counted-expected)}</dd></div>${fuelNames.map(f=>`<div><dt>${f} delivered</dt><dd>${volume(Math.round(Number(payload.deliveries[f]||0)*1000))}</dd></div><div><dt>${f} physical stock</dt><dd>${payload.physical[f]===''?'Not entered':volume(Math.round(Number(payload.physical[f])*1000))}</dd></div>`).join('')}</dl>${payload.expense_note?`<h3>Expense note</h3><p>${safe(payload.expense_note)}</p>`:''}${recordedEntries(entries,payload.shift_note)}<form id="manager-final-submit" class="money-form"><p class="money-form-hint">Tap Submit shift closing when the numbers are right. This sends the shift to the owner and closes it.</p>${errorbox}<button class="primary">Submit shift closing</button><button id="manager-edit-entries" type="button" class="secondary">Back to entries</button></form>`,true);
   listen('manager-edit-entries',()=>{document.querySelector('#money-dialog').close();form.querySelector('button.primary').focus();});
   bindForm('manager-final-submit',async()=>{
     if(draft.conflicted())throw Error('This draft changed elsewhere. Go back and load the saved draft before submitting.');
     await draft.save();
     if (draft.conflicted()) throw Error("This draft changed elsewhere. Go back and load the saved draft before submitting.");
     if (draft.isDirty()) throw Error("Go back and save your entries online before submitting.");
-    if (active.per_till && draft.version() !== reviewedVersion) throw Error("Entries changed. Go back and review the latest figures.");
-    lastSubmission=await api('/shifts/'+active.id+'/submit',{...payload,draft_version:draft.version(),till_revision:tillInfo?.revision});draft.finish();await showHome();
+    lastSubmission=await api('/shifts/'+active.id+'/submit',{...payload,draft_version:draft.version()});draft.finish();await showHome();
   });
 }
