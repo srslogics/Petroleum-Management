@@ -370,6 +370,48 @@ class WorkflowTest(unittest.TestCase):
         second = self.expect(200, shift_path, {"openings": {}})
         self.assertEqual([n["opening"] for n in second["nozzles"]], [121125, 220000, 0])
 
+    def test_managers_prepare_opening_readings_together(self):
+        self.login()
+        credentials = {"identifier": "9000000003", "password": "AnotherManagerPass!"}
+        self.expect(200, "/api/owner/managers", {"name": "Ravi Kumar", "phone": credentials["identifier"],
+                                               "password": credentials["password"]})
+        other = Browser(self.browser.application)
+        self.assertEqual(other.request("/api/manager/login", credentials)[0], 200)
+        route = "/api/manager/shift/opening-readings"
+
+        def readings(nozzle, value, previous=None, after_shift=None):
+            return {"after_shift": after_shift, "opening_changes": {nozzle: {"reading": value, "previous": previous}}}
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            petrol = executor.submit(self.browser.request, route, readings("1", "100.125"))
+            diesel = executor.submit(other.request, route, readings("2", "200"))
+            self.assertEqual(petrol.result()[0], 200)
+            self.assertEqual(diesel.result()[0], 200)
+
+        start = "/api/manager/shift"
+        shared = self.expect(200, start)
+        self.assertIsNone(shared["active"])
+        self.assertEqual([(n["opening"], n["opening_saved_by"]) for n in shared["setup"]["nozzles"]],
+                         [(100125, "Asha Patil"), (200000, "Ravi Kumar")])
+        self.assertEqual(other.request(route, readings("1", 120))[0], 409)
+        self.expect(400, route, readings("3", 0))
+        self.expect(404, "/api/owner/shift/opening-readings", readings("1", 100))
+
+        first = self.expect(200, start, {"after_shift": None, "opening_changes": {}, "opening_cash": 0})
+        self.assertEqual([(n["opening"], n["carried"]) for n in first["nozzles"]], [(100125, False), (200000, False)])
+        self.expect(409, route, readings("2", 250, 200000))
+        tills = f"/api/manager/shifts/{first['id']}/tills"
+        info = self.expect(200, tills)
+        closed = self.expect(200, tills, {"action": "close", "version": info["mine"]["version"],
+                                        "opening_cash": 0, "counted": 0})
+        self.expect(200, f"/api/manager/shifts/{first['id']}/submit",
+                    {"closings": {"1": 110, "2": 210}, "collections": {}, "till_revision": closed["revision"]})
+        self.expect(409, route, readings("1", 300))
+        self.expect(409, route, readings("1", 300, 110000, first["id"]))
+        following = self.expect(200, start)["setup"]["nozzles"]
+        self.assertEqual([n["opening"] for n in following], [110000, 210000])
+        self.assertNotIn("opening_saved_by", following[0])
+
     def test_independent_tills_lock_and_reconcile_one_station_shift(self):
         self.login()
         credentials = {"identifier": "9000000003", "password": "AnotherManagerPass!"}

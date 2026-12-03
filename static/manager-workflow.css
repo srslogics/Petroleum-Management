@@ -1,3 +1,4 @@
+.opening-reading-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
 .manager-heading { display:flex; justify-content:space-between; gap:20px; align-items:center; margin-bottom:24px; }
 .manager-heading .page-heading { margin-bottom:0; }
 .manager-till-banner { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.65rem 1rem; margin-bottom:16px; }

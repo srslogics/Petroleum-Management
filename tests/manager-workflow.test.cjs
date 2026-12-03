@@ -157,7 +157,12 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await owner.getByRole('button', {name:'Overview', exact:true}).click();
   await owner.getByRole('button', {name:'Open shift 1 report'}).waitFor();
   assert.match(await owner.getByRole('region', {name:'Daily fuel sales'}).textContent(), /1,968\.00/);
-  // Two signed-in managers handle their own cash during the same station shift.
+  // Two signed-in managers handle separate nozzles and their own cash during the same shift.
+  for (const [code, fuel] of [['P-02', 'Petrol'], ['D-02', 'Diesel']]) {
+    assert.equal((await ownerContext.request.post(origin + '/api/owner/settings', {data:{nozzle:{code, fuel}}})).status(), 200);
+  }
+  await page.getByRole('button', {name:'Refresh readings', exact:true}).click();
+  await page.getByText('Latest opening readings loaded.', {exact:true}).waitFor();
   const secondCredentials = {identifier:'9000000003', password:'AnotherManagerPass!'};
   assert.equal((await ownerContext.request.post(origin + '/api/owner/managers', {
     data:{name:'Ravi Kumar', phone:secondCredentials.identifier, password:secondCredentials.password},
@@ -177,6 +182,20 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await second.getByLabel('Opening cash in your till (₹)', {exact:true}).fill('200');
 
   await page.getByLabel('Opening cash in your till (₹)', {exact:true}).fill('100');
+  await page.locator('[name="opening_3"]').fill('700.25');
+  await page.getByRole('button', {name:'Save readings', exact:true}).click();
+  await page.getByText('Readings saved for everyone on this shift.').waitFor();
+  assert.equal(await page.locator('[name="opening_4"]').inputValue(), '');
+  await page.getByRole('button', {name:'Open shift', exact:true}).click();
+  await page.getByText('D-02 still needs an opening reading.', {exact:false}).waitFor();
+  await second.locator('[name="opening_4"]').fill('800.5');
+  await second.getByRole('button', {name:'Save readings', exact:true}).click();
+  await second.getByText('Readings saved for everyone on this shift.').waitFor();
+  assert.equal(await second.locator('[name="opening_3"]').inputValue(), '700.25');
+  await page.getByRole('button', {name:'Refresh readings', exact:true}).click();
+  await page.getByText('Saved by Ravi Kumar', {exact:false}).waitFor();
+  assert.equal(await page.locator('[name="opening_4"]').inputValue(), '800.5');
+  assert.equal(await page.getByLabel('Opening cash in your till (₹)', {exact:true}).inputValue(), '100');
   await page.getByRole('button', {name:'Open shift', exact:true}).click();
   await page.getByRole('heading', {name:'Shift entries', exact:true}).waitFor();
   assert.equal(await page.getByLabel('P-01 closing reading (L)').inputValue(), '');
@@ -193,6 +212,7 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await openShift.getByRole('heading', {name:'Manager tills'}).waitFor();
   await openShift.getByText('Asha Patil', {exact:true}).waitFor();
   await openShift.getByText('Ravi Kumar', {exact:true}).waitFor();
+  await openShift.getByText('Recorded by Ravi Kumar', {exact:true}).waitFor();
   await second.getByRole('button', {name:'Read receipt / challan', exact:true}).click();
   await secondTill.getByLabel('Document type').selectOption('expense');
   await secondTill.getByLabel('Paste document text').fill('Paid to: Cleaner\nReceipt: RCPT-TILL-2\nTotal: 10.00');
@@ -203,17 +223,20 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await secondTill.getByRole('button', {name:'Save till', exact:true}).click();
   await secondTill.waitFor({state:'hidden'});
 
-  // Managers save separate parts of the shift without overwriting each other.
+  // Managers save different closing readings and collections without overwriting each other.
+  await second.getByLabel('D-02 closing reading (L)').fill('800.5');
   await second.getByRole('button', {name:'Collections', exact:true}).click();
   await second.getByLabel('UPI collected (₹)').fill('1200');
   await second.getByRole('button', {name:'Save now', exact:true}).click();
   await second.locator('#manager-save-status').getByText(/^Saved /).waitFor();
   await page.getByLabel('P-01 closing reading (L)').fill('120');
   await page.getByLabel('D-01 closing reading (L)').fill('220');
+  await page.getByLabel('P-02 closing reading (L)').fill('700.25');
   await page.getByRole('button', {name:'Save now', exact:true}).click();
   await page.locator('#manager-save-status').getByText(/^Saved /).waitFor();
   await page.getByRole('button', {name:'Collections', exact:true}).click();
   assert.equal(await page.getByLabel('UPI collected (₹)').inputValue(), '1200');
+  assert.equal(await page.getByLabel('D-02 closing reading (L)').inputValue(), '800.5');
   await second.getByRole('button', {name:'Refresh shift'}).click();
   await second.locator('#manager-save-status').getByText('Saved entries are up to date.').waitFor();
   await second.getByRole('button', {name:'Meters & stock', exact:true}).click();
