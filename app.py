@@ -1220,11 +1220,21 @@ def save_nozzle_openings(db, sid, readings):
     ])
     nozzles = {str(row["id"]): row["code"] for row in nozzles}
     readings = mapping(readings, "nozzle opening readings", nozzles)
-    if active.fetchone():
-        fail("A shift is open. Save first readings after it is submitted.", 409)
+    active_shift = active.fetchone()
+    opening = json.loads(active_shift["opening_json"]) if active_shift else {}
+    running = {str(nozzle["id"]): nozzle for nozzle in opening.get("nozzles", [])}
+    changed = False
     closings = previous_closings(latest.fetchone())
     for key, value in readings.items():
         ident = int(key)
+        if key in running:
+            nozzle = running[key]
+            if nozzle["opening"] is not None:
+                fail(f"{nozzles[key]} already has an opening reading for this shift.", 409)
+            nozzle.update(opening=number(value, 3, f"{nozzles[key]} opening reading"),
+                          opening_source="owner")
+            changed = True
+            continue
         if ident in closings:
             fail(f"{nozzles[key]} uses the last submitted closing reading.", 409)
         reading = number(value, 3, f"{nozzles[key]} opening reading", optional=True)
@@ -1234,6 +1244,8 @@ def save_nozzle_openings(db, sid, readings):
             db.execute("DELETE FROM manager_opening_readings WHERE nozzle_id = ?", (ident,))
             db.execute("""INSERT INTO nozzle_opening_readings VALUES (?, ?)
                        ON CONFLICT(nozzle_id) DO UPDATE SET reading = excluded.reading""", (ident, reading))
+    if changed:
+        db.execute("UPDATE shifts SET opening_json = ? WHERE id = ?", (json.dumps(opening), active_shift["id"]))
 
 
 def shift_meter_readings(db, user, method, shift_id, body):
@@ -1966,7 +1978,7 @@ class Request:
                     for nozzle in setup["nozzles"]:
                         ident = nozzle["id"]
                         nozzle.update(opening=running.get(ident, closings.get(ident, presets.get(ident))),
-                                      opening_locked=bool(active or ident in closings),
+                                      opening_locked=(running[ident] is not None if ident in running else ident in closings),
                                       opening_label=("current opening" if ident in running else
                                                      "last closing" if ident in closings else "first opening"))
                     result = {"setup": setup, "can_edit_opening_stock": not latest, "shift_open": bool(active)}
