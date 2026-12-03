@@ -500,6 +500,7 @@ def start_shift(db, user, body):
     sid = user["station_id"]
     manual = mapping(body.get("openings", {}), "opening readings")
     opening_cash = number(body["opening_cash"], 2, "opening cash") if "opening_cash" in body else None
+    allow_pending = body.get("allow_pending_openings") is True and opening_cash is not None
     with transaction(db, immediate=True):
         state = manager_state(db, sid, in_write=True)
         if state["active"]:
@@ -515,9 +516,7 @@ def start_shift(db, user, body):
             nozzle["carried"] = nozzle["opening"] is not None and not nozzle.get("opening_source")
             if nozzle["opening"] is None:
                 value = manual.get(str(nozzle["id"]))
-                if "opening_changes" in body and value in (None, ""):
-                    fail(f'{nozzle["code"]} still needs an opening reading. Save the readings you have, then refresh once the others are entered.')
-                nozzle["opening"] = number(value, 3, f'{nozzle["code"]} opening reading')
+                nozzle["opening"] = number(value, 3, f'{nozzle["code"]} opening reading', optional=allow_pending)
         opened = now()
         db.execute("""INSERT INTO shifts(station_id, business_date, opened_at, opened_by, opening_json)
                       VALUES (?, ?, ?, ?, ?)""",
@@ -532,6 +531,33 @@ def start_shift(db, user, body):
         if opening_cash is not None:
             add_till(db, shift["id"], user["id"], opening_cash, opened)
         return shift
+
+
+def active_opening_readings(db, user, method, shift_id, body):
+    with transaction(db, immediate=method == "POST"):
+        shift = db.execute("SELECT opening_json, submitted_at FROM shifts WHERE id = ? AND station_id = ?",
+                           (shift_id, user["station_id"])).fetchone()
+        if not shift:
+            fail("Shift not found.", 404)
+        if shift["submitted_at"]:
+            fail("This shift has already been submitted.", 409)
+        opening = json.loads(shift["opening_json"])
+        if method == "POST":
+            by_id = {str(nozzle["id"]): nozzle for nozzle in opening["nozzles"]}
+            readings = mapping(body.get("readings"), "opening readings", by_id)
+            changed = False
+            for key, value in readings.items():
+                nozzle = by_id[key]
+                reading = number(value, 3, f'{nozzle["code"]} opening reading')
+                if nozzle["opening"] == reading:
+                    continue
+                if nozzle["opening"] is not None:
+                    fail(f'{nozzle["code"]} already has an opening reading. Refresh shift to see it.', 409)
+                nozzle.update(opening=reading, opening_source="manager", opening_saved_by=user["name"])
+                changed = True
+            if changed:
+                db.execute("UPDATE shifts SET opening_json = ? WHERE id = ?", (json.dumps(opening), shift_id))
+        return {"nozzles": opening["nozzles"]}
 
 
 def report(db, sid, shift_id):
@@ -677,6 +703,9 @@ def submit_shift(db, user, shift_id, body, *, revision=False):
                 if type(body.get("draft_version")) is not int or body.get("draft_version") != (saved["version"] if saved else 0):
                     fail("This draft changed elsewhere. Reload the saved entries before submitting.", 409)
         draft = json.loads(row["opening_json"])
+        pending = [nozzle["code"] for nozzle in draft["nozzles"] if nozzle["opening"] is None]
+        if pending:
+            fail("Add the opening readings before submitting: " + ", ".join(pending) + ".", 409)
         tills = report_tills(db, shift_id, body, original, fail, number, mapping) if draft.get("per_till") else []
         closings = mapping(body.get("closings"), "closing readings", (str(n["id"]) for n in draft["nozzles"]))
         collections_input = mapping(body.get("collections"), "collections", METHODS)
@@ -1017,6 +1046,8 @@ def shift_meter_readings(db, user, method, shift_id, body):
             reading = number(value, 3, f'{nozzle["code"]} closing reading', optional=True)
             if reading is None:
                 data["values"].pop(field, None)
+            elif nozzle["opening"] is None:
+                fail(f'{nozzle["code"]} still needs an opening reading in the Manager app.', 409)
             elif reading < nozzle["opening"]:
                 fail(f'{nozzle["code"]} closing reading must be at least its opening reading.')
             else:
@@ -1718,6 +1749,9 @@ class Request:
             except sqlite3.IntegrityError:
                 fail("This salary, bill or bank reference already exists. Review the original record.", 409)
         if role == "manager":
+            openings = re.fullmatch(r"/shifts/([0-9]{1,18})/opening-readings", route)
+            if openings:
+                return active_opening_readings(db, user, method, int(openings[1]), data)
             tills = re.fullmatch(r"/shifts/([0-9]{1,18})/tills", route)
             if tills:
                 return till_route(db, user, method, int(tills[1]), data, fail=fail, number=number,

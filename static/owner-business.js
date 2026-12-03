@@ -76,7 +76,7 @@ function currentShiftCard(active) {
     </dl>
     <div class="opening-meters"><h3>Opening readings</h3>
       <dl class="meter-grid">${active.nozzles.map(item => `<div>
-        <dt><strong>${safe(item.code)}</strong> ${fuelTag(item.fuel)}</dt><dd>${volume(item.opening)}</dd>
+        <dt><strong>${safe(item.code)}</strong> ${fuelTag(item.fuel)}</dt><dd>${item.opening === null ? "Awaiting opening reading" : volume(item.opening)}</dd>
         ${item.opening_saved_by ? `<small>Recorded by ${safe(item.opening_saved_by)}</small>` : ""}
       </div>`).join('')}</dl>
     </div>
@@ -94,13 +94,14 @@ async function openShiftMeterReadings(active, button) {
   if (!button.isConnected) return;
   const dialog = moneyDialog("Closing meter readings", `<form id="shift-meter-form" class="money-form">
     <p class="money-form-hint">Shift #${active.id}. Saved readings appear in the manager’s shift draft for review and submission.</p>
-    ${nozzles.map(nozzle => `<div>
-      ${numberField(nozzle.code + " closing reading (L)", String(nozzle.id), {
-        step: "0.001", min: decimal(nozzle.opening, 1000), value: nozzle.closing, placeholder: "Enter meter reading",
-      })}
-      <small>Opening ${volume(nozzle.opening)} · ${safe(nozzle.fuel)}</small>
-    </div>`).join("")}
-    ${errorbox}<button class="primary">Save closing readings</button>
+    ${nozzles.map(nozzle => nozzle.opening === null
+      ? `<p><strong>${safe(nozzle.code)}</strong> · Awaiting opening reading</p>`
+      : `<div>${numberField(nozzle.code + " closing reading (L)", String(nozzle.id), {
+          step: "0.001", min: decimal(nozzle.opening, 1000), value: nozzle.closing, placeholder: "Enter meter reading",
+        })}
+        <small>Opening ${volume(nozzle.opening)} · ${safe(nozzle.fuel)}</small>
+      </div>`).join("")}
+    ${errorbox}<button class="primary" ${nozzles.every(nozzle => nozzle.opening === null) ? "disabled" : ""}>Save closing readings</button>
   </form>`);
   const original = fields(dialog.querySelector("form"));
   bindForm("shift-meter-form", async form => {

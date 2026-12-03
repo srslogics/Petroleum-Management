@@ -74,6 +74,56 @@ function restoreManagerDraft(form, data) {
   form.syncEntries();
 }
 
+function managerMeterRow(nozzle, rates) {
+  const {id, code, fuel, opening} = nozzle;
+  const pending = opening === null;
+  return `<div class="nozzle-row" data-meter-row="${id}">
+    <div><strong>${safe(code)}</strong> ${fuelTag(fuel)}
+      <small>${pending ? "Opening reading needed before use" : `Opening ${volume(opening)} · ${money(rates[fuel])} / L`}</small>
+      ${pending ? "" : `<small id="sold-${id}">Sold —</small>`}</div>
+    ${pending ? `<input type="hidden" name="closing_${id}"><button type="button" class="secondary" data-opening-nozzle="${id}" aria-label="Add ${safe(code)} opening reading">Add opening reading</button>`
+      : numberField(code + " closing reading (L)", "closing_" + id, {step:"0.001", min:decimal(opening, 1000), required:true})}
+  </div>`;
+}
+
+const activeOpeningsPath = active => "/shifts/" + active.id + "/opening-readings";
+
+function showSavedOpenings(form, active, saved) {
+  if (!form.isConnected) return;
+  for (const nozzle of active.nozzles) {
+    if (nozzle.opening !== null) continue;
+    const latest = saved.nozzles.find(item => item.id === nozzle.id);
+    if (latest?.opening == null) continue;
+    const closingName = "closing_" + nozzle.id;
+    const closing = form.elements[closingName].value;
+    Object.assign(nozzle, latest);
+    form.querySelector(`[data-meter-row="${nozzle.id}"]`).outerHTML = managerMeterRow(nozzle, active.rates);
+    form.elements[closingName].value = closing;
+  }
+  updatePreview(form, active);
+}
+
+async function refreshManagerOpenings(form, active) {
+  if (active.nozzles.some(nozzle => nozzle.opening === null)) {
+    showSavedOpenings(form, active, await api(activeOpeningsPath(active)));
+  }
+}
+
+function openActiveNozzle(form, active, nozzle) {
+  const dialog = moneyDialog(nozzle.code + " opening reading", `<form id="active-opening-form" class="money-form">
+    <p class="money-form-hint">Enter the current meter reading before dispensing fuel from this nozzle.</p>
+    ${numberField("Opening reading (L)", "reading", {required:true, step:"0.001", placeholder:"Enter meter reading"})}
+    ${errorbox}<button class="primary">Save opening reading</button>
+  </form>`);
+  bindForm("active-opening-form", async editor => {
+    const saved = await api(activeOpeningsPath(active), {readings:{[nozzle.id]:fields(editor).reading}});
+    if (!form.isConnected) return;
+    showSavedOpenings(form, active, saved);
+    dialog.close();
+    showBusinessNotice(nozzle.code + " opening reading saved.");
+  });
+}
+
 function showManagerEntry(active){
   const perTill = active.per_till;
   shell(`<div class="manager-heading"><div>${heading('Shift #'+active.id+' · '+businessDay(active.business_date),'Shift entries','Enter totals as you work. Review once before submitting.')}</div><div class="manager-draft"><span id="manager-save-status" role="status" aria-live="polite">Loading draft…</span><div class="workspace-actions"><button id="manager-import-figures" type="button" class="text-button">Import figures</button><button id="manager-read-document" type="button" class="text-button">Read receipt / challan</button><button id="manager-save-now" type="button" class="text-button">Save now</button>${perTill ? '<button id="manager-refresh-shift" type="button" class="text-button">Refresh shift</button>' : ""}<button id="manager-load-draft" type="button" class="text-button" hidden>Load saved draft</button></div></div></div>
@@ -82,7 +132,7 @@ function showManagerEntry(active){
       <button id="manager-my-till" type="button" class="primary">My till</button></section>` : ""}
     <form id="close-shift" class="manager-entry-form"><div class="manager-entry-layout"><div class="manager-entry-main">
     <nav class="manager-entry-tabs" aria-label="Entry sections">${[['meters','Meters & stock'],['collections','Collections'],['deliveries','Deliveries'],['expenses',perTill?'Shift notes':'Expenses']].map(([id,label],i)=>`<button id="manager-tab-${id}" type="button" class="${i?'':'selected'}" aria-controls="manager-panel-${id}" ${i?'':'aria-current="true"'} data-manager-tab="${id}">${label}</button>`).join('')}</nav>
-    <section id="manager-panel-meters" class="card card-flow manager-panel"><header class="section-head"><div><h2>Meter readings</h2><p>Enter the closing readings for the nozzles you check. The same readings are shared with the other managers.</p></div></header><div class="nozzle-list">${active.nozzles.map(n=>`<div class="nozzle-row"><div><strong>${safe(n.code)}</strong> ${fuelTag(n.fuel)}<small>Opening ${volume(n.opening)} · ${money(active.rates[n.fuel])} / L</small><small id="sold-${n.id}">Sold —</small></div>${numberField(n.code+' closing reading (L)','closing_'+n.id,{step:'0.001',min:decimal(n.opening,1000),required:true})}</div>`).join('')}</div>
+    <section id="manager-panel-meters" class="card card-flow manager-panel"><header class="section-head"><div><h2>Meter readings</h2><p>Add the opening reading before using a nozzle. At the end, enter the closing readings for the nozzles you check.</p></div></header><div class="nozzle-list">${active.nozzles.map(nozzle => managerMeterRow(nozzle, active.rates)).join("")}</div>
     <div class="manager-stock"><h3>Physical closing stock <span class="quiet">(optional)</span></h3><div class="fuel-grid">${fuelNames.map(f=>numberField(f+' physical stock (L)','physical_'+f,{step:'0.001',placeholder:'Optional'})).join('')}</div></div></section>
     <section id="manager-panel-collections" class="card card-flow manager-panel" hidden><header class="section-head"><div><h2>Collections</h2><p>${perTill ? "Enter UPI and card totals for the station. Record cash in My till." : "Enter shift totals. No individual customer details are needed."}</p></div></header><div class="field-grid">${Object.entries(managerMethods).filter(([key])=>!perTill||sharedPaymentMethods.includes(key)).map(([key,label])=>numberField(label+' collected (₹)',key)).join('')}${perTill ? "" : numberField('Actual cash counted (₹)','counted',{required:true})}</div>${perTill ? "" : '<button id="manager-count-cash" type="button" class="secondary">Count cash by denomination</button>'}
     <details class="manager-optional business-record"><summary><span>Payment batch references (optional)</span></summary><div class="record-body"><p class="quiet">Use totals above, or enter every batch for a method here. Batch entries replace that method’s total.</p>${entrySection('payments','Payment batches',perTill?'UPI and card batches.':'Cash, UPI or card batches only.')}</div></details></section>
@@ -91,6 +141,10 @@ function showManagerEntry(active){
     </div><aside class="card card-flow reconciliation manager-totals"><h2>Shift totals</h2><dl class="key-values"><div><dt>Metered sales</dt><dd id="metered">—</dd></div><div><dt>Cash + UPI + card</dt><dd id="collections-total">—</dd></div><div><dt>Collections − sales</dt><dd id="collections-diff">—</dd></div></dl><p class="form-help">The owner handles credit and reconciles any difference.</p><dl class="key-values">${perTill ? '<div><dt>Opening cash</dt><dd id="opening-cash">—</dd></div>' : ""}<div><dt>Cash collected</dt><dd id="cash">—</dd></div><div><dt>Till expenses</dt><dd id="expenses">—</dd></div><div><dt>Expected cash</dt><dd id="expected">—</dd></div><div><dt>Counted cash</dt><dd id="counted">—</dd></div></dl><div class="result"><div><strong>Cash difference</strong><small>Counted − expected</small></div><output id="variance">—</output></div>${errorbox}<button class="primary">Review entries</button><p class="quiet submit-help">Reviewing won’t submit or lock your entries.</p></aside></div>
     ${perTill ? "" : managerCashCounter()}</form>`);
   const form=document.querySelector('#close-shift');
+  form.addEventListener("click", event => {
+    const button = event.target.closest("[data-opening-nozzle]");
+    if (button) openActiveNozzle(form, active, active.nozzles.find(nozzle => nozzle.id === Number(button.dataset.openingNozzle)));
+  });
   bindManagerEntries(form,active,{paymentMethods: perTill ? sharedPaymentMethods : undefined});
   const select=id=>{for(const button of document.querySelectorAll('[data-manager-tab]')){const current=button.dataset.managerTab===id;button.classList.toggle('selected',current);if(current)button.setAttribute('aria-current','true');else button.removeAttribute('aria-current');document.querySelector('#manager-panel-'+button.dataset.managerTab).hidden=!current;}};
   document.querySelectorAll('[data-manager-tab]').forEach(button=>button.addEventListener('click',()=>select(button.dataset.managerTab)));
@@ -243,7 +297,9 @@ function bindShiftDraft(form, active) {
   form.addEventListener("change", edited);
   listen("manager-save-now", save);
   if (active.per_till) listen("manager-refresh-shift", async () => {
-    if (await refresh() && form.isConnected) await refreshManagerTills(active, form);
+    if (!await refresh() || !form.isConnected) return;
+    await refreshManagerOpenings(form, active);
+    await refreshManagerTills(active, form);
   });
   listen("manager-load-draft", () => {
     moneyDialog("Load saved entries?", '<p class="money-dialog-intro">Check or write down your unsaved figures first. Loading the saved entries replaces the edits on this page.</p><button id="manager-confirm-load" type="button" class="primary">Load saved draft</button>');
@@ -288,6 +344,10 @@ function bindManagerCash(form){
   listen('manager-cash-apply',()=>{for(const input of dialog.querySelectorAll('input'))if(!input.checkValidity()){input.reportValidity();return;}form.elements.counted.value=(total()/100).toFixed(2);dialog.close();form.elements.counted.dispatchEvent(new Event('input',{bubbles:true}));});
 }
 async function showManagerReview(form,active,draft){
+  await refreshManagerOpenings(form, active);
+  if (!form.isConnected) return;
+  const pending = active.nozzles.filter(nozzle => nozzle.opening === null);
+  if (pending.length) throw Error("Add the opening readings before submitting: " + pending.map(nozzle => nozzle.code).join(", ") + ".");
   const tillInfo = active.per_till ? await refreshManagerTills(active, form) : null;
   if (!form.isConnected) return;
   if (tillInfo && readTillDraft(active) && tillInfo.mine?.closed_at) {

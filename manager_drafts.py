@@ -63,6 +63,9 @@ def draft_route(db, user, method, route, body, *, fail, note, now, in_transactio
         if not isinstance(values, dict) or set(values) - names:
             fail('Unrecognised draft field.')
         clean_values = {key: note(value, key, 1000 if key == 'shift_note' else 250 if key == 'expense_note' else 40) for key, value in values.items()}
+        for nozzle in opening['nozzles']:
+            if nozzle['opening'] is None and clean_values.get('closing_' + str(nozzle['id'])):
+                fail(f"Add the opening reading for {nozzle['code']} first.")
         if not isinstance(entries, dict) or set(entries) - {'payments','deliveries','expenses'}:
             fail('Enter valid draft entries.')
         clean_entries = {}

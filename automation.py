@@ -454,7 +454,12 @@ class Automation:
                 if item['date']!=shift['business_date'] or item.get('shift_id',ident)!=ident:self.fail('Imported figures must belong to this shift and business date.')
                 if row['kind']=='meters':
                     n=nozzles.get(item['nozzle'].casefold())
-                    if not n or item['reading']<n['opening']:self.fail('A nozzle is unknown or its reading is below the opening reading.')
+                    if not n:
+                        self.fail('An imported nozzle is unknown.')
+                    if n['opening'] is None:
+                        self.fail(f"Add the opening reading for {n['code']} before importing its closing reading.")
+                    if item['reading'] < n['opening']:
+                        self.fail('An imported reading is below the opening reading.')
                     if item['nozzle'].casefold() in meter_codes:self.fail('Choose one closing reading per nozzle.')
                     meter_codes.add(item['nozzle'].casefold())
                     data['values']['closing_'+str(n['id'])]=f"{item['reading']/1000:.3f}"
