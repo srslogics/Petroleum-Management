@@ -391,10 +391,7 @@ function showManager(state, {
 } = {}) {
   const active = state.active;
   const hasTill = active?.my_till_opening_cash !== undefined;
-  if (active && (!active.per_till || (active.my_nozzle_ids !== undefined && hasTill))) {
-    showManagerEntry(active);
-    return;
-  }
+  const canResume = active && (!active.per_till || (active.my_nozzle_ids !== undefined && hasTill));
 
   const nozzles = active?.nozzles ?? state.setup.nozzles;
   const rates = active?.rates ?? Object.fromEntries(fuelNames.map(fuel => [fuel, state.setup.fuels[fuel].rate]));
@@ -405,20 +402,30 @@ function showManager(state, {
   const openingValue = nozzle => nozzle.opening === null ? "" : decimal(nozzle.opening, 1000);
   const afterShift = state.last?.id ?? null;
   const payment = openingCash ?? (hasTill ? decimal(active.my_till_opening_cash, 100) : "0.00");
-  let step = startStep;
+  let step = canResume ? 1 : startStep;
 
-  shell(`${heading("Station operations", "Open a shift")}
+  shell(`${heading("Station operations", canResume ? "My shift" : "Open a shift")}
     ${lastSubmission ? `<div class="success" role="status">Shift #${lastSubmission.id} submitted by ${safe(lastSubmission.submitter)}.</div>` : ""}
     <form id="open-shift" class="manager-shift-setup" novalidate>
       <section class="card card-flow" data-setup-step="1">
-        <h2 tabindex="-1">Choose your shift</h2>
-        <label class="manager-shift-choice">Shift<select name="shift_slot" aria-label="Choose your shift">
-          ${active ? `<option value="${active.shift_slot}">${managerShiftLabel(active.shift_slot)}</option>` :
-            shiftWindows.map((_, index) => `<option value="${index + 1}" ${selectedSlot === index + 1 ? "selected" : ""}>${managerShiftLabel(index + 1)}</option>`).join("")}
-        </select></label>
-        ${active ? '<p>The station shift is already open. Choose your nozzles to join.</p>' : ""}
+        <h2 id="manager-shift-title" tabindex="-1">Choose your shift</h2>
+        <div class="manager-shift-choices" role="radiogroup" aria-labelledby="manager-shift-title">
+          ${shiftWindows.map((_, index) => {
+            const slot = index + 1;
+            const inProgress = active?.shift_slot === slot;
+            return `<label class="manager-shift-choice">
+              <input type="radio" name="shift_slot" value="${slot}" aria-labelledby="manager-slot-${slot}"
+                ${(active ? inProgress : selectedSlot === slot) ? "checked" : ""}
+                ${active && !inProgress ? "disabled" : ""}>
+              <span><strong id="manager-slot-${slot}">${managerShiftLabel(slot)}</strong>
+                ${inProgress ? `<small><span>In progress</span> · ${businessDay(active.business_date)}</small>` : ""}</span>
+            </label>`;
+          }).join("")}
+        </div>
+        ${canResume ? '<p>Finish your current shift before starting another.</p>' :
+          active ? '<p>The station shift is already open. Choose your nozzles to join.</p>' : ""}
         <div class="opening-reading-actions">
-          <button id="setup-to-nozzles" type="button" class="primary">Choose nozzles</button>
+          <button id="setup-to-nozzles" type="button" class="primary">${canResume ? "Resume shift" : "Choose nozzles"}</button>
         </div>
       </section>
       <section class="card card-flow" data-setup-step="2" hidden>
@@ -521,11 +528,20 @@ function showManager(state, {
     });
   };
 
-  redrawStep(startStep, false);
+  redrawStep(step, false);
   form.addEventListener("change", event => {
     if (event.target.name === "nozzle") redrawStep(step, false);
   });
-  listen("setup-to-nozzles", () => redrawStep(2));
+  listen("setup-to-nozzles", async () => {
+    if (!canResume) {
+      redrawStep(2);
+      return;
+    }
+    const current = await api("/shift?mode=personal");
+    if (!form.isConnected) return;
+    if (current.active?.id === active.id) showManagerEntry(current.active);
+    else showManager(current);
+  });
   listen("setup-back-to-shift", () => redrawStep(1));
   listen("setup-to-readings", () => redrawStep(3));
   listen("setup-back-to-nozzles", () => redrawStep(2));

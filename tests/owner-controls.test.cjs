@@ -144,6 +144,7 @@ test('owner controls work through desktop and mobile screens', async t => {
   const managerPage = await context.newPage();
   await managerPage.setViewportSize({width:320,height:780});
   await managerPage.goto(origin + '/manager');
+  await managerPage.getByRole('button', {name:'Resume shift',exact:true}).click();
   await managerPage.getByRole('heading', {name:'Shift entries',exact:true}).waitFor();
   assert.equal(await managerPage.getByLabel('P-01 closing reading (L)').inputValue(),'110.125');
   const managerBell = managerPage.locator('#station-notifications');
