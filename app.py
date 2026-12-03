@@ -554,6 +554,11 @@ def start_shift(db, user, body):
             if nozzle["opening"] is None:
                 value = manual.get(str(nozzle["id"]))
                 nozzle["opening"] = number(value, 3, f'{nozzle["code"]} opening reading', optional=allow_pending)
+        selected = None
+        if "nozzle_ids" in body:
+            selected = shift_nozzle_selection(setup["nozzles"], body["nozzle_ids"], required=True)
+            if any(nozzle["opening"] is None for nozzle in setup["nozzles"] if nozzle["id"] in selected):
+                fail("Enter the opening readings for the nozzles you selected.")
         opened = now()
         db.execute("""INSERT INTO shifts(station_id, business_date, opened_at, opened_by, opening_json)
                       VALUES (?, ?, ?, ?, ?)""",
@@ -568,7 +573,57 @@ def start_shift(db, user, body):
         shift = open_shift_public(get_open(db, sid))
         if opening_cash is not None:
             add_till(db, shift["id"], user["id"], opening_cash, opened)
+        if selected is not None:
+            save_shift_selection(db, shift["id"], user["id"], selected)
+            shift["my_nozzle_ids"] = selected
         return shift
+
+
+def shift_nozzle_selection(nozzles, selected, *, required=False):
+    allowed = {nozzle["id"] for nozzle in nozzles}
+    if (not isinstance(selected, list) or (required and not selected) or len(selected) > len(allowed)
+            or any(type(ident) is not int or ident not in allowed for ident in selected)
+            or len(set(selected)) != len(selected)):
+        fail("Choose nozzles from this shift.")
+    return selected
+
+
+def save_shift_selection(db, shift_id, manager_id, selected):
+    db.execute("""INSERT INTO manager_shift_nozzles VALUES (?, ?, ?)
+                  ON CONFLICT(shift_id, manager_id) DO UPDATE SET nozzle_ids = excluded.nozzle_ids""",
+               (shift_id, manager_id, json.dumps(selected)))
+
+
+def join_shift(db, user, shift_id, body):
+    with transaction(db, immediate=True):
+        row = get_open(db, user["station_id"])
+        if not row or row["id"] != shift_id:
+            fail("The station shift changed. Refresh before joining.", 409)
+        shift = open_shift_public(row)
+        if not shift.get("per_till"):
+            fail("This shift uses a single cash count. Refresh to continue.", 409)
+        selected = shift_nozzle_selection(shift["nozzles"], body.get("nozzle_ids"), required=True)
+        by_id = {str(nozzle["id"]): nozzle for nozzle in shift["nozzles"] if nozzle["id"] in selected}
+        readings = mapping(body.get("readings", {}), "opening readings", by_id)
+        changed = False
+        for key, nozzle in by_id.items():
+            if key in readings or nozzle["opening"] is None:
+                reading = number(readings.get(key), 3, f'{nozzle["code"]} opening reading')
+                if nozzle["opening"] is None:
+                    nozzle.update(opening=reading, opening_source="manager", opening_saved_by=user["name"])
+                    changed = True
+                elif nozzle["opening"] != reading:
+                    fail(f'{nozzle["code"]} already has an opening reading. Refresh readings to check it.', 409)
+        if changed:
+            opening = json.loads(row["opening_json"])
+            opening["nozzles"] = shift["nozzles"]
+            db.execute("UPDATE shifts SET opening_json = ? WHERE id = ?", (json.dumps(opening), shift_id))
+        if not db.execute("SELECT 1 FROM shift_tills WHERE shift_id = ? AND manager_id = ?",
+                          (shift_id, user["id"])).fetchone():
+            add_till(db, shift_id, user["id"], number(body.get("opening_cash"), 2, "opening cash"), now())
+        save_shift_selection(db, shift_id, user["id"], selected)
+        draft = unpack_draft(db.execute(*draft_query(user["station_id"], shift_id)).fetchone())
+        return shift | {"my_nozzle_ids": selected, "draft": draft}
 
 
 def save_manager_shift_nozzles(db, user, shift_id, body):
@@ -576,15 +631,8 @@ def save_manager_shift_nozzles(db, user, shift_id, body):
         shift = get_open(db, user["station_id"])
         if not shift or shift["id"] != shift_id:
             fail("Refresh the Manager app to select nozzles for the current shift.", 409)
-        allowed = {nozzle["id"] for nozzle in json.loads(shift["opening_json"])["nozzles"]}
-        selected = body.get("nozzle_ids")
-        if (not isinstance(selected, list) or len(selected) > len(allowed) or
-                any(type(ident) is not int or ident not in allowed for ident in selected) or
-                len(set(selected)) != len(selected)):
-            fail("Choose nozzles from this shift.")
-        db.execute("""INSERT INTO manager_shift_nozzles VALUES (?, ?, ?)
-                      ON CONFLICT(shift_id, manager_id) DO UPDATE SET nozzle_ids = excluded.nozzle_ids""",
-                   (shift_id, user["id"], json.dumps(selected)))
+        selected = shift_nozzle_selection(json.loads(shift["opening_json"])["nozzles"], body.get("nozzle_ids"))
+        save_shift_selection(db, shift_id, user["id"], selected)
         return {"my_nozzle_ids": selected}
 
 
@@ -1826,6 +1874,11 @@ class Request:
                                                (result["active"]["id"], user["id"])).fetchone()
                         if selection:
                             result["active"]["my_nozzle_ids"] = json.loads(selection["nozzle_ids"])
+                        if result["active"].get("per_till"):
+                            till = db.execute("SELECT data_json FROM shift_tills WHERE shift_id = ? AND manager_id = ?",
+                                              (result["active"]["id"], user["id"])).fetchone()
+                            if till:
+                                result["active"]["my_till_opening_cash"] = json.loads(till["data_json"])["opening_cash"]
                 else:
                     result = start_shift(db, user, data)
             elif role == "manager" and method == "POST" and route == "/shift/opening-readings":
@@ -1879,6 +1932,9 @@ class Request:
             except sqlite3.IntegrityError:
                 fail("This salary, bill or bank reference already exists. Review the original record.", 409)
         if role == "manager":
+            joining = re.fullmatch(r"/shifts/([0-9]{1,18})/join", route)
+            if joining and method == "POST":
+                return join_shift(db, user, int(joining[1]), data)
             selection = re.fullmatch(r"/shifts/([0-9]{1,18})/my-nozzles", route)
             if selection and method == "POST":
                 return save_manager_shift_nozzles(db, user, int(selection[1]), data)

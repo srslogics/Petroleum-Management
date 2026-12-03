@@ -481,6 +481,35 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual([n["litres"] for n in report["nozzles"]], [5000, 2000])
         self.assertEqual((report["fleet_payments"]["hp_pay"], report["cash_difference"]), (2500, 0))
 
+    def test_shift_setup_saves_selected_nozzles_and_opening_cash_atomically(self):
+        self.login()
+        start = "/api/manager/shift"
+        values = {"nozzle_ids": [1], "opening_cash": 50, "allow_pending_openings": True}
+        self.expect(400, start, values)
+        self.assertIsNone(self.expect(200, start)["active"])
+        first = self.expect(200, start, values | {"openings": {"1": 100}})
+        self.assertEqual(first["my_nozzle_ids"], [1])
+        self.assertIsNone(first["nozzles"][1]["opening"])
+
+        credentials = {"identifier": "9000000003", "password": "AnotherManagerPass!"}
+        self.expect(200, "/api/owner/managers", {"name": "Ravi Kumar", "phone": credentials["identifier"],
+                                                "password": credentials["password"]})
+        other = Browser(self.browser.application)
+        self.assertEqual(other.request("/api/manager/login", credentials)[0], 200)
+        join = f"/api/manager/shifts/{first['id']}/join"
+        opening = {"nozzle_ids": [2], "readings": {"2": 200}}
+        self.assertEqual(other.request(join, opening | {"opening_cash": -1})[0], 400)
+        active = other.request(start)[1]["active"]
+        self.assertIsNone(active["nozzles"][1]["opening"])
+        self.assertNotIn("my_nozzle_ids", active)
+        self.assertNotIn("my_till_opening_cash", active)
+        status, joined = other.request(join, opening | {"opening_cash": 60})
+        self.assertEqual(status, 200)
+        self.assertEqual(joined["my_nozzle_ids"], [2])
+        self.assertEqual(joined["nozzles"][1]["opening_saved_by"], "Ravi Kumar")
+        self.assertEqual(other.request(start)[1]["active"]["my_till_opening_cash"], 6000)
+        self.assertEqual(self.expect(200, start)["active"]["my_nozzle_ids"], [1])
+
     def test_independent_tills_lock_and_reconcile_one_station_shift(self):
         self.login()
         credentials = {"identifier": "9000000003", "password": "AnotherManagerPass!"}

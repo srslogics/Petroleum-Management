@@ -311,6 +311,18 @@ Save your entries online before finishing.|काम खत्म करने �
 Add the opening readings for your nozzles.|अपने नोज़ल की शुरू की रीडिंग भरें।|तुमच्या नोझलचे सुरुवातीचे रीडिंग भरा.
 Finish my work|मेरा काम पूरा|माझे काम पूर्ण
 Your work is saved. The owner can finish the station shift.|आपकी जानकारी सेव हो गई। मालिक स्टेशन की शिफ्ट बंद कर सकते हैं।|तुमची माहिती जतन झाली. मालक स्टेशनची शिफ्ट बंद करू शकतात.
+Shift|शिफ्ट|शिफ्ट
+Back|वापस|मागे
+The station shift is already open. Choose your nozzles to join.|स्टेशन की शिफ्ट चल रही है। जुड़ने के लिए अपने नोज़ल चुनें।|स्टेशनची शिफ्ट चालू आहे. सामील होण्यासाठी तुमचे नोझल निवडा.
+Choose nozzles|नोज़ल चुनें|नोझल निवडा
+Find open shift|चल रही शिफ्ट देखें|चालू शिफ्ट शोधा
+Choose your machines and nozzles|अपनी मशीन और नोज़ल चुनें|तुमची मशीन आणि नोझल निवडा
+Open a machine and tick the nozzles you will use.|मशीन खोलें और जिन नोज़ल से काम करेंगे उन पर सही का निशान लगाएँ।|मशीन उघडा आणि वापरणार असलेल्या नोझलवर खूण करा.
+Ask the owner to add nozzles in Station settings.|मालिक से कहें कि स्टेशन सेटिंग में नोज़ल जोड़ें।|मालकाला स्टेशनच्या सेटिंगमध्ये नोझल जोडायला सांगा.
+Enter opening readings|शुरू की रीडिंग भरें|सुरुवातीचे रीडिंग भरा
+Check the readings shown. Enter any missing readings before you start selling fuel.|दिख रही रीडिंग जाँचें। जो रीडिंग खाली हैं, उन्हें बिक्री शुरू करने से पहले भरें।|दिसणारे रीडिंग तपासा. विक्री सुरू करण्याआधी रिकामे रीडिंग भरा.
+There is no open shift yet. Choose your shift to start.|अभी कोई शिफ्ट नहीं चल रही। शुरू करने के लिए अपनी शिफ्ट चुनें।|सध्या शिफ्ट चालू नाही. सुरू करण्यासाठी तुमची शिफ्ट निवडा.
+The station shift changed. Check the shift before continuing.|स्टेशन की शिफ्ट बदल गई। आगे जाने से पहले शिफ्ट जाँचें।|स्टेशनची शिफ्ट बदलली आहे. पुढे जाण्याआधी शिफ्ट तपासा.
 `;
 
 const managerTranslations = new Map(managerPhrases.trim().split("\n").map(line => {

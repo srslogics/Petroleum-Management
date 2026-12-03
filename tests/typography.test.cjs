@@ -179,6 +179,12 @@ test('typography stays consistent across roles, reports, phone layouts and offli
   await page.getByRole('heading',{name:'Open a shift',exact:true}).waitFor();
   await audit('manager-opening');
   assert.ok(await page.getByRole('navigation',{name:'Station Manager App navigation'}).evaluate(nav => nav.scrollWidth <= nav.clientWidth + 1));
+  await page.getByRole('button',{name:'Choose nozzles',exact:true}).click();
+  await page.locator('[data-setup-step="2"]').getByText('Other nozzles',{exact:true}).click();
+  for (const checkbox of await page.getByRole('checkbox').all()) await checkbox.check();
+  await audit('manager-nozzle-selection');
+  await page.getByRole('button',{name:'Enter opening readings',exact:true}).click();
+  await audit('manager-opening-readings');
   await page.getByRole('button',{name:'Open shift',exact:true}).click();
   await page.getByRole('heading',{name:'Shift entries',exact:true}).waitFor();
   await page.getByRole('button',{name:'Payments',exact:true}).click();
