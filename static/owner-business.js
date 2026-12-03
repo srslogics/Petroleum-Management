@@ -144,9 +144,9 @@ function showOperations(data) {
 
 function requestDetails(item) {
   return `<dl class="record-notes">
-    <div><dt>Request</dt><dd>${safe(item.reason)}</dd></div>
-    ${item.response ? `<div><dt>Manager response</dt><dd>${safe(item.response)}</dd></div>` : ''}
-    ${item.resolved_at ? `<div><dt>Owner resolution</dt><dd>${safe(item.resolution)}</dd></div>` : ''}
+    <div><dt>Request</dt><dd translate="no">${safe(item.reason)}</dd></div>
+    ${item.response ? `<div><dt>Manager response</dt><dd translate="no">${safe(item.response)}</dd></div>` : ''}
+    ${item.resolved_at ? `<div><dt>Owner resolution</dt><dd translate="no">${safe(item.resolution)}</dd></div>` : ''}
   </dl>`;
 }
 
