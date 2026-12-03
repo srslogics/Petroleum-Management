@@ -103,6 +103,12 @@ CREATE TABLE IF NOT EXISTS shifts (
     opening_json TEXT NOT NULL, submitted_at TEXT, submitted_by INTEGER REFERENCES users(id),
     report_json TEXT
 );
+CREATE TABLE IF NOT EXISTS manager_shift_nozzles (
+    shift_id INTEGER NOT NULL REFERENCES shifts(id),
+    manager_id INTEGER NOT NULL REFERENCES users(id),
+    nozzle_ids TEXT NOT NULL,
+    PRIMARY KEY(shift_id, manager_id)
+);
 CREATE UNIQUE INDEX IF NOT EXISTS one_open_shift ON shifts(station_id) WHERE submitted_at IS NULL;
 CREATE INDEX IF NOT EXISTS submitted_shifts_by_date ON shifts(station_id, business_date, id)
     WHERE submitted_at IS NOT NULL;
@@ -531,6 +537,23 @@ def start_shift(db, user, body):
         if opening_cash is not None:
             add_till(db, shift["id"], user["id"], opening_cash, opened)
         return shift
+
+
+def save_manager_shift_nozzles(db, user, shift_id, body):
+    with transaction(db, immediate=True):
+        shift = get_open(db, user["station_id"])
+        if not shift or shift["id"] != shift_id:
+            fail("Refresh the Manager app to select nozzles for the current shift.", 409)
+        allowed = {nozzle["id"] for nozzle in json.loads(shift["opening_json"])["nozzles"]}
+        selected = body.get("nozzle_ids")
+        if (not isinstance(selected, list) or len(selected) > len(allowed) or
+                any(type(ident) is not int or ident not in allowed for ident in selected) or
+                len(set(selected)) != len(selected)):
+            fail("Choose nozzles from this shift.")
+        db.execute("""INSERT INTO manager_shift_nozzles VALUES (?, ?, ?)
+                      ON CONFLICT(shift_id, manager_id) DO UPDATE SET nozzle_ids = excluded.nozzle_ids""",
+                   (shift_id, user["id"], json.dumps(selected)))
+        return {"my_nozzle_ids": selected}
 
 
 def active_opening_readings(db, user, method, shift_id, body):
@@ -1698,6 +1721,11 @@ class Request:
             elif role == "manager" and route == "/shift":
                 if method == "GET":
                     result = manager_state(db, sid) | {"session": user}
+                    if result["active"]:
+                        selection = db.execute("SELECT nozzle_ids FROM manager_shift_nozzles WHERE shift_id = ? AND manager_id = ?",
+                                               (result["active"]["id"], user["id"])).fetchone()
+                        if selection:
+                            result["active"]["my_nozzle_ids"] = json.loads(selection["nozzle_ids"])
                 else:
                     result = start_shift(db, user, data)
             elif role == "manager" and method == "POST" and route == "/shift/opening-readings":
@@ -1749,6 +1777,9 @@ class Request:
             except sqlite3.IntegrityError:
                 fail("This salary, bill or bank reference already exists. Review the original record.", 409)
         if role == "manager":
+            selection = re.fullmatch(r"/shifts/([0-9]{1,18})/my-nozzles", route)
+            if selection and method == "POST":
+                return save_manager_shift_nozzles(db, user, int(selection[1]), data)
             openings = re.fullmatch(r"/shifts/([0-9]{1,18})/opening-readings", route)
             if openings:
                 return active_opening_readings(db, user, method, int(openings[1]), data)
