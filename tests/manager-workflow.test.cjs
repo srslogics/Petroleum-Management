@@ -161,12 +161,24 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   for (const [id, code] of [[1, 'M1-N1'], [2, 'M1-N2']]) {
     assert.equal((await ownerContext.request.post(origin + '/api/owner/settings', {data:{rename_nozzle:{id, code}}})).status(), 200);
   }
-  for (const [code, fuel] of [['M2-N1', 'Petrol'], ['M2-N2', 'Diesel']]) {
-    assert.equal((await ownerContext.request.post(origin + '/api/owner/settings', {data:{nozzle:{code, fuel}}})).status(), 200);
+  await owner.getByRole('button', {name:'Settings', exact:true}).click();
+  const nozzleForm = owner.locator('#nozzle');
+  for (const [name, code, fuel] of [['M3', 'M2-N1', 'Petrol'], ['High-flow pump', 'M2-N2', 'Diesel']]) {
+    await owner.getByLabel('Machine name', {exact:true}).fill(name);
+    await owner.getByRole('button', {name:'Add machine', exact:true}).click();
+    await owner.getByRole('status').getByText('Machine added.').waitFor();
+    await nozzleForm.getByLabel('Nozzle code').fill(code);
+    await nozzleForm.getByLabel('Fuel', {exact:true}).selectOption(fuel);
+    await nozzleForm.getByLabel('Machine', {exact:true}).selectOption({label:name});
+    await nozzleForm.getByRole('button', {name:'Add nozzle', exact:true}).click();
+    await owner.getByRole('status').getByText('Nozzle added.').waitFor();
   }
   await page.getByRole('button', {name:'Refresh readings', exact:true}).click();
   await page.getByText('Latest opening readings loaded.', {exact:true}).waitFor();
-  await page.getByRole('heading', {name:'M2 · Machine 2', exact:true}).waitFor();
+  await page.getByRole('heading', {name:'M1 · Machine 1', exact:true}).waitFor();
+  await page.getByRole('heading', {name:'M3', exact:true}).waitFor();
+  await page.getByRole('heading', {name:'High-flow pump', exact:true}).waitFor();
+  assert.equal(await page.getByRole('heading', {name:'M2 · Machine 2', exact:true}).count(), 0);
   const schedule = page.getByLabel('Choose your shift');
   assert.deepEqual(await schedule.locator('option').allTextContents(), [
     'Shift 1 · 8 am to 2 pm', 'Shift 2 · 2 pm to 8 pm', 'Shift 3 · 8 pm to 8 am',
@@ -322,10 +334,12 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   // The picker is private to each manager and keeps shared readings available for submission.
   await page.getByRole('button', {name:'Meters & stock', exact:true}).click();
   await page.getByRole('button', {name:'My nozzles', exact:true}).click();
-  await review.getByRole('checkbox', {name:'M2-N2 · HSD (Diesel)', exact:true}).uncheck();
+  const fourthMachine = review.locator('[data-machine-nozzles]').filter({has:review.getByRole('heading', {name:'High-flow pump', exact:true})});
+  await fourthMachine.getByRole('checkbox', {name:'M2-N2 · HSD (Diesel)', exact:true}).uncheck();
   await review.getByRole('button', {name:'Save my nozzles'}).click();
   await review.waitFor({state:'hidden'});
   await page.getByLabel('M2-N2 closing reading (L)').waitFor({state:'hidden'});
+  assert.equal(await page.getByRole('heading', {name:'High-flow pump', exact:true}).count(), 0);
   await page.reload();
   await page.getByText('3 selected', {exact:true}).waitFor();
   await page.getByLabel('M2-N2 closing reading (L)').waitFor({state:'hidden'});

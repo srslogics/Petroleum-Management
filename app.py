@@ -89,6 +89,14 @@ CREATE TABLE IF NOT EXISTS nozzles (
     code TEXT NOT NULL COLLATE NOCASE, fuel TEXT NOT NULL, UNIQUE(station_id, code),
     FOREIGN KEY(station_id, fuel) REFERENCES fuels(station_id, fuel)
 );
+CREATE TABLE IF NOT EXISTS machines (
+    id INTEGER PRIMARY KEY, station_id INTEGER NOT NULL REFERENCES stations(id),
+    name TEXT NOT NULL COLLATE NOCASE, UNIQUE(station_id, name)
+);
+CREATE TABLE IF NOT EXISTS nozzle_machines (
+    nozzle_id INTEGER PRIMARY KEY REFERENCES nozzles(id),
+    machine_id INTEGER REFERENCES machines(id)
+);
 CREATE TABLE IF NOT EXISTS nozzle_opening_readings (
     nozzle_id INTEGER PRIMARY KEY REFERENCES nozzles(id),
     reading INTEGER NOT NULL CHECK(reading >= 0)
@@ -391,12 +399,21 @@ def note(value, label, limit=250):
 def config_queries(sid):
     return [
         ("SELECT fuel, rate, opening_stock FROM fuels WHERE station_id = ?", (sid,)),
-        ("SELECT id, code, fuel FROM nozzles WHERE station_id = ? ORDER BY id", (sid,)),
+        ("""SELECT n.id, n.code, n.fuel, nm.nozzle_id AS machine_configured, m.id AS machine_id, m.name AS machine_name
+            FROM nozzles n LEFT JOIN nozzle_machines nm ON nm.nozzle_id = n.id
+            LEFT JOIN machines m ON m.id = nm.machine_id AND m.station_id = n.station_id
+            WHERE n.station_id = ? ORDER BY n.id""", (sid,)),
     ]
 
 
 def unpack_config(fuels, nozzles):
-    return {"fuels": {row["fuel"]: dict(row) for row in fuels}, "nozzles": [dict(row) for row in nozzles]}
+    result = []
+    for row in nozzles:
+        nozzle = {key: row[key] for key in ("id", "code", "fuel")}
+        if row["machine_configured"] is not None:
+            nozzle.update(machine_id=row["machine_id"], machine_name=row["machine_name"])
+        result.append(nozzle)
+    return {"fuels": {row["fuel"]: dict(row) for row in fuels}, "nozzles": result}
 
 
 def config(db, sid):
@@ -1000,8 +1017,28 @@ def review_shift(db, user, shift_id, body):
         return report(db, sid, shift_id)
 
 
+def save_nozzle_machine(db, sid, nozzle_id, machine_id):
+    if machine_id is not None and (
+            type(machine_id) is not int or not 0 < machine_id < 10**18 or
+            not db.execute("SELECT 1 FROM machines WHERE station_id = ? AND id = ?", (sid, machine_id)).fetchone()):
+        fail("Choose a machine from this station.")
+    db.execute("""INSERT INTO nozzle_machines(nozzle_id, machine_id) VALUES (?, ?)
+                  ON CONFLICT(nozzle_id) DO UPDATE SET machine_id = excluded.machine_id""",
+               (nozzle_id, machine_id))
+
+
+MACHINES_QUERY = "SELECT id, name FROM machines WHERE station_id = ? ORDER BY id"
+
+
 def save_config(db, sid, body):
     with transaction(db, immediate=True):
+        if "machine" in body:
+            machine = mapping(body["machine"], "machine details", ("name",))
+            name = required_note(machine.get("name", ""), "a machine name", 40)
+            try:
+                db.execute("INSERT INTO machines(station_id, name) VALUES (?, ?)", (sid, name))
+            except sqlite3.IntegrityError:
+                fail("A machine with that name already exists.", 409)
         if "rates" in body:
             rates = mapping(body["rates"], "fuel rates")
             for fuel in FUELS:
@@ -1019,11 +1056,14 @@ def save_config(db, sid, body):
             if count >= 50:
                 fail("This station has reached the limit of 50 nozzles.", 409)
             try:
-                db.execute("INSERT INTO nozzles(station_id, code, fuel) VALUES (?, ?, ?)", (sid, code, fuel))
+                added = db.execute("INSERT INTO nozzles(station_id, code, fuel) VALUES (?, ?, ?) RETURNING id",
+                                   (sid, code, fuel)).fetchone()
             except sqlite3.IntegrityError:
                 fail("A nozzle with that code already exists.", 409)
+            if "machine_id" in nozzle:
+                save_nozzle_machine(db, sid, added["id"], nozzle["machine_id"])
         if "rename_nozzle" in body:
-            rename = mapping(body["rename_nozzle"], "nozzle name", ("id", "code"))
+            rename = mapping(body["rename_nozzle"], "nozzle details", ("id", "code", "machine_id"))
             ident = rename.get("id")
             if type(ident) is not int or not 0 < ident < 10**18:
                 fail("Choose a valid nozzle.")
@@ -1035,6 +1075,8 @@ def save_config(db, sid, body):
                 fail("A nozzle with that name already exists.", 409)
             if not renamed:
                 fail("Nozzle not found.", 404)
+            if "machine_id" in rename:
+                save_nozzle_machine(db, sid, ident, rename["machine_id"])
         if "opening_stock" in body:
             stock = mapping(body["opening_stock"], "opening stock")
             if db.execute("SELECT 1 FROM shifts WHERE station_id = ? AND submitted_at IS NOT NULL", (sid,)).fetchone():
@@ -1768,11 +1810,13 @@ class Request:
                 result = list_managers(db, sid) if method == "GET" else create_manager(db, user, data)
             elif role == "owner" and route == "/settings":
                 if method == "GET":
-                    fuels, nozzles, latest, owner_openings, active = read_snapshot(db, [
+                    fuels, nozzles, machines, latest, owner_openings, active = read_snapshot(db, [
                         *config_queries(sid),
+                        (MACHINES_QUERY, (sid,)),
                         (LATEST_SHIFT_QUERY, (sid,)), (NOZZLE_OPENINGS_QUERY, (sid,)), (OPEN_SHIFT_QUERY, (sid,)),
                     ])
                     setup = unpack_config(fuels, nozzles)
+                    setup["machines"] = [dict(row) for row in machines]
                     closings = previous_closings(latest[0] if latest else None)
                     presets = {row["id"]: row["reading"] for row in owner_openings}
                     running = {n["id"]: n["opening"] for n in open_shift_public(active[0])["nozzles"]} if active else {}

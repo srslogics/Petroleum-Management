@@ -20,14 +20,26 @@ function managerFuelTag(fuel) {
 }
 
 function managerMachineSections(nozzles, render) {
-  const machines = {"1": [], "2": [], other: []};
+  const machines = new Map();
+  const other = [];
   for (const nozzle of nozzles) {
-    const machine = /^M([12])(?=[\s_.-]|[A-Z])/i.exec(nozzle.code)?.[1];
-    machines[machine || "other"].push(nozzle);
+    const legacy = Object.hasOwn(nozzle, "machine_id") ? null : /^M([1-9]\d*)(?=$|[\s_.-]|[A-Z])/i.exec(nozzle.code)?.[1];
+    const name = nozzle.machine_name || (legacy ? "M" + legacy : "");
+    if (!name) {
+      other.push(nozzle);
+      continue;
+    }
+    const key = name.toLowerCase();
+    if (!machines.has(key)) machines.set(key, {name, legacy, rows: []});
+    const group = machines.get(key);
+    if (nozzle.machine_name) Object.assign(group, {name, legacy: null});
+    group.rows.push(nozzle);
   }
-  return Object.entries(machines).filter(([, rows]) => rows.length).map(([machine, rows]) =>
+  const groups = [...machines.values()];
+  if (other.length) groups.push({name: "", rows: other});
+  return groups.map(({name, legacy, rows}) =>
     `<section class="manager-machine" data-machine-nozzles>
-      <h3>${machine === "other" ? "Other nozzles" : `M${machine} · Machine ${machine}`}</h3>
+      ${legacy ? `<h3>M${legacy} · Machine ${legacy}</h3>` : name ? `<h3 translate="no">${safe(name)}</h3>` : "<h3>Other nozzles</h3>"}
       ${rows.map(render).join("")}
     </section>`).join("");
 }
