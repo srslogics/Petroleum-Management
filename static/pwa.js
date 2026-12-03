@@ -44,8 +44,8 @@
     const isAppleMobile = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
       (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
     document.querySelector("#install-instructions").textContent = isAppleMobile
-      ? "In Safari, tap Share, then Add to Home Screen. Open the Owner App or Station Manager App before installing to save the right entry point."
-      : "Open your browser’s menu and choose Install app or Add to Home screen. If it is unavailable, open this page in a browser that supports app installation.";
+      ? "Open this app in Safari. Tap Share, then Add to Home Screen, then Add. You can open the app from its new icon."
+      : "Open your browser menu and tap Install app or Add to Home screen. If you can’t see either option, try opening this page in Chrome.";
     help.showModal();
   });
 })();

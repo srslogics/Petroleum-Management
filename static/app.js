@@ -111,7 +111,7 @@ function showLogin(message = "") {
     <header class="auth-heading">
       <p class="eyebrow">${roleTitle}</p>
       <h1 id="auth-title" tabindex="-1">Sign in</h1>
-      <p id="auth-description">Enter your account details to continue.</p>
+      <p id="auth-description">${role === "manager" ? "Use the mobile number and password your owner gave you." : "Enter your account details to continue."}</p>
     </header>
     <form id="login" class="auth-form" data-step="password">
       <div id="sign-in-credentials" class="auth-fields">
@@ -193,7 +193,7 @@ function workspaceNavigation(view) {
   const links = items => items.map(([id, label]) =>
     `<button class="nav-button" id="${id}" type="button" ${view === id ? 'aria-current="page"' : ""}>${navigationIcon(id)}<span>${label}</span></button>`
   ).join("");
-  if (role === "manager") return links([["home", "Shift operations"], ["requests", "Owner requests"], ["security", "Account security"]]);
+  if (role === "manager") return links([["home", "My shift"], ["requests", "Owner requests"], ["security", "Account security"]]);
   const [[label, primary], ...other] = ownerNavigation;
   const group = ([heading, items]) => `<div class="owner-nav-group" role="group" aria-label="${heading}"><span class="owner-nav-label" aria-hidden="true">${heading}</span>${links(items)}</div>`;
   const moreActive = other.some(([, items]) => items.some(([id]) => id === view));
@@ -388,12 +388,12 @@ function showManager(state, {openingCash = "0.00", unsaved = {}} = {}) {
   const editableIds = new Set(editable.map(nozzle => nozzle.id));
   const openingValue = nozzle => nozzle.opening === null ? "" : decimal(nozzle.opening, 1000);
   const afterShift = state.last?.id ?? null;
-  shell(`${heading("Station operations", "Open a shift", "Open the shift to start your till. Enter each nozzle’s opening reading before using that nozzle.")}
+  shell(`${heading("Station operations", "Open a shift", "Tap Open shift to start your till. If someone has already started the shift, tap Join open shift.")}
     ${lastSubmission ? `<div class="success" role="status">Shift #${lastSubmission.id} submitted by ${safe(lastSubmission.submitter)}.</div>` : ""}
     <form id="open-shift" class="work-grid">
       <section class="card">
         <header class="section-head"><div><h2>Opening readings</h2>
-          <p>${editable.length ? "Enter the readings from the nozzle meters you check. Saved readings are shared with the other managers." : "The opening readings are ready. Check them before opening the shift."}</p>
+          <p>${editable.length ? "Enter the meter reading for each nozzle you’ll use, before you sell fuel from it. You can add more readings after opening the shift." : "Check the readings shown, then tap Open shift."}</p>
         </div><span class="count">${setup.nozzles.length} nozzles</span></header>
         <div class="nozzle-list">${setup.nozzles.map(nozzle => `<div class="nozzle-row">
           <div><strong>${safe(nozzle.code)}</strong> ${fuelTag(nozzle.fuel)}
@@ -413,7 +413,7 @@ function showManager(state, {openingCash = "0.00", unsaved = {}} = {}) {
         ${fuelNames.map(fuel => `<div><dt>${fuel}</dt><dd>${setup.fuels[fuel].rate ? money(setup.fuels[fuel].rate) + " / L" : "Not set"}</dd></div>`).join("")}
       </dl>
       ${numberField("Opening cash in your till (₹)", "opening_cash", {required: true, value: openingCash})}
-      <p class="quiet">Enter the cash already in your till when you start.</p>
+      <p class="quiet">Count the cash already in your till. Enter 0 if it is empty.</p>
       ${missingRates ? `<div class="inline-warning">${icon("warning")}<div><strong>Waiting for fuel rates</strong><p>Ask the owner to set the selling rates in Station settings before you open the shift.</p></div></div>`
         : `<button class="primary" value="open-shift">Open shift ${icon("arrow")}</button>`}
       ${errorbox}

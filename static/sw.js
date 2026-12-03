@@ -1,6 +1,6 @@
 "use strict";
 
-const OFFLINE_CACHE = "tuljai-offline-v4";
+const OFFLINE_CACHE = "tuljai-offline-v5";
 const OFFLINE_PAGE = "/offline.html";
 const OFFLINE_FILES = [OFFLINE_PAGE, "/theme.css", "/offline.css", "/typography.css", "/fonts/inter-latin.woff2", "/fonts/inter-latin-ext.woff2", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/apple-touch-icon.png"];
 

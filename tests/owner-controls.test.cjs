@@ -164,7 +164,7 @@ test('owner controls work through desktop and mobile screens', async t => {
   await page.getByRole('button',{name:'Confirm archive',exact:true}).click();
   await page.getByRole('heading', {name:'No items added yet'}).waitFor();
   await managerBell.click();
-  await managerReminders.getByText('No item reminders right now.').waitFor();
+  await managerReminders.getByText('Nothing is due right now.').waitFor();
   await managerPage.close();
 
   await openCollections();
@@ -283,8 +283,8 @@ test('owner controls work through desktop and mobile screens', async t => {
   manager.setDefaultTimeout(15000);
   await manager.goto(origin + '/manager');
   await manager.getByRole('button',{name:'Owner requests',exact:true}).click();
-  await manager.getByLabel('Correct figures / explanation').fill('Counted cash is 100 after recount');
-  await manager.getByRole('button',{name:'Send response',exact:true}).click();
+  await manager.getByLabel('Your answer and any corrected numbers').fill('Counted cash is 100 after recount');
+  await manager.getByRole('button',{name:'Send answer',exact:true}).click();
   await manager.getByText('Counted cash is 100 after recount',{exact:false}).waitFor();
   await page.getByRole('button',{name:'Correct report figures'}).click();
   await page.getByLabel('Reason for correcting this report').fill('Confirmed recount with manager');

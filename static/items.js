@@ -106,7 +106,7 @@ function renderItemAlerts() {
   const status = document.getElementById("item-alert-message");
   const list = document.getElementById("item-alert-list");
   if (!status || !list || !status.closest("dialog").open) return;
-  status.textContent = itemAlertError || (!itemAlerts ? "Checking reminders…" : count ? "" : "No item reminders right now.");
+  status.textContent = itemAlertError || (!itemAlerts ? "Checking reminders…" : count ? "" : "Nothing is due right now.");
   list.innerHTML = (itemAlerts || []).map(alert => `<li>
     <div><strong>${safe(alert.name)}</strong><small><span>${itemDateLabels[alert.kind]}</span> <time datetime="${safe(alert.due_on)}">${businessDay(alert.due_on, "medium")}</time></small></div>
     ${itemStatusLabel(alert.kind, alert.status)}
@@ -134,7 +134,7 @@ function bindItemNotifications() {
   if (Date.now() - itemAlertChecked >= itemAlertInterval) void refreshItemAlerts();
   listen("station-notifications", () => {
     const dialog = moneyDialog("Notifications", `<div class="item-notifications">
-      <p id="item-alert-message" class="quiet" role="status"></p>
+      ${role === "manager" ? '<p class="quiet">Check what needs maintenance or is due to expire.</p>' : ""}<p id="item-alert-message" class="quiet" role="status"></p>
       <ul id="item-alert-list" aria-label="Station item reminders"></ul>
       ${role === "owner" ? '<button id="manage-notified-items" class="secondary" type="button">Manage station items</button>' : ""}
     </div>`);
