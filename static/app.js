@@ -458,10 +458,16 @@ function showManager(state, {
           ${!active && editable.length ? '<button id="save-setup-readings" class="secondary" type="submit" value="save-readings">Save readings</button>' : ""}
           <button id="refresh-opening-readings" class="text-button" type="button">Refresh readings</button>
         </div>
+        <div class="opening-reading-actions">
+          <button id="setup-to-cash" type="button" class="primary">Enter opening cash</button>
+          <button id="setup-back-to-nozzles" type="button" class="secondary">Back</button>
+        </div>
+      </section>
+      <section class="card card-flow" data-setup-step="4" hidden>
+        <h2 tabindex="-1">Opening cash</h2>
+        <p>Count the cash already in your till. Enter 0 if it is empty.</p>
         <div class="manager-setup-cash">
-          <h3>Opening cash</h3>
           ${numberField("Opening cash in your till (₹)", "opening_cash", {required: true, value: payment, readonly: hasTill})}
-          <p class="quiet">Count the cash already in your till. Enter 0 if it is empty.</p>
         </div>
         <dl class="key-values">
           ${fuelNames.map(fuel => `<div><dt>${managerFuelName(fuel)}</dt><dd>${rates[fuel] ? money(rates[fuel]) + " / L" : "Not set"}</dd></div>`).join("")}
@@ -469,7 +475,7 @@ function showManager(state, {
         ${missingRates ? `<div class="inline-warning">${icon("warning")}<div><strong>Waiting for fuel rates</strong><p>Ask the owner to set the selling rates in Station settings before you open the shift.</p></div></div>` : ""}
         <div class="opening-reading-actions">
           <button class="primary" value="start" ${missingRates ? "disabled" : ""}>${active ? "Join open shift" : "Open shift"}</button>
-          <button id="setup-back-to-nozzles" type="button" class="secondary">Back</button>
+          <button id="setup-back-to-readings" type="button" class="secondary">Back</button>
         </div>
       </section>${errorbox}
     </form>`);
@@ -519,7 +525,7 @@ function showManager(state, {
     showManager(current, {
       openingCash: form.elements.opening_cash.value, unsaved: pending, selectedNozzles,
       selectedSlot: Number(form.elements.shift_slot.value),
-      startStep: sameShift && (step !== 3 || selectedNozzles.length) ? step : 1,
+      startStep: sameShift && (step < 3 || selectedNozzles.length) ? step : 1,
     });
   };
 
@@ -531,6 +537,20 @@ function showManager(state, {
   listen("setup-back-to-shift", () => redrawStep(1));
   listen("setup-to-readings", () => redrawStep(3));
   listen("setup-back-to-nozzles", () => redrawStep(2));
+  listen("setup-back-to-readings", () => redrawStep(3));
+  const readingsValid = (required) => {
+    const selected = selection();
+    for (const nozzle of editable.filter(nozzle => selected.has(nozzle.id))) {
+      const input = form.elements["opening_" + nozzle.id];
+      input.required = required && nozzle.opening === null;
+      if (!input.validity.valid && step !== 3) redrawStep(3);
+      if (!input.reportValidity()) return false;
+    }
+    return true;
+  };
+  listen("setup-to-cash", () => {
+    if (readingsValid(true)) redrawStep(4);
+  });
   if (!active) listen("join-open-shift", async () => {
     const current = await api("/shift");
     if (!current.active) throw Error("There is no open shift yet. Choose your shift to start.");
@@ -542,14 +562,9 @@ function showManager(state, {
     showBusinessNotice("Latest opening readings loaded.");
   });
   bindForm("open-shift", async (form, button) => {
-    if (step !== 3 || !selection().size) return;
     const saveOnly = button.value === "save-readings";
+    if (step !== (saveOnly ? 3 : 4) || !selection().size || !readingsValid(!saveOnly)) return;
     const selected = selection();
-    for (const nozzle of editable.filter(nozzle => selected.has(nozzle.id))) {
-      const input = form.elements["opening_" + nozzle.id];
-      input.required = !saveOnly && nozzle.opening === null;
-      if (!input.reportValidity()) return;
-    }
     if (!saveOnly && !form.elements.opening_cash.reportValidity()) return;
     const opening_changes = changes();
     try {
