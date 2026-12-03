@@ -79,7 +79,7 @@ function managerMeterRow(nozzle, rates) {
   const pending = opening === null;
   return `<div class="nozzle-row" data-meter-row="${id}">
     <div><strong>${safe(code)}</strong> ${fuelTag(fuel)}
-      <small>${pending ? "Opening reading needed before use" : `Opening ${volume(opening)} · ${money(rates[fuel])} / L`}</small>
+      <small>${pending ? "Enter the meter reading before selling fuel" : `Opening ${volume(opening)} · ${money(rates[fuel])} / L`}</small>
       ${pending ? "" : `<small id="sold-${id}">Sold —</small>`}</div>
     ${pending ? `<input type="hidden" name="closing_${id}"><button type="button" class="secondary" data-opening-nozzle="${id}" aria-label="Add ${safe(code)} opening reading">Add opening reading</button>`
       : numberField(code + " closing reading (L)", "closing_" + id, {step:"0.001", min:decimal(opening, 1000), required:true})}
@@ -152,7 +152,7 @@ async function refreshManagerOpenings(form, active) {
 
 function openActiveNozzle(form, active, nozzle) {
   const dialog = moneyDialog(nozzle.code + " opening reading", `<form id="active-opening-form" class="money-form">
-    <p class="money-form-hint">Enter the current meter reading before dispensing fuel from this nozzle.</p>
+    <p class="money-form-hint">Read the meter now and enter the number before you sell fuel from this nozzle.</p>
     ${numberField("Opening reading (L)", "reading", {required:true, step:"0.001", placeholder:"Enter meter reading"})}
     ${errorbox}<button class="primary">Save opening reading</button>
   </form>`);
@@ -167,17 +167,17 @@ function openActiveNozzle(form, active, nozzle) {
 
 function showManagerEntry(active){
   const perTill = active.per_till;
-  shell(`<div class="manager-heading"><div>${heading('Shift #'+active.id+' · '+businessDay(active.business_date),'Shift entries','Enter totals as you work. Review once before submitting.')}</div><div class="manager-draft"><span id="manager-save-status" role="status" aria-live="polite">Loading draft…</span><div class="workspace-actions"><button id="manager-import-figures" type="button" class="text-button">Import figures</button><button id="manager-read-document" type="button" class="text-button">Read receipt / challan</button><button id="manager-save-now" type="button" class="text-button">Save now</button>${perTill ? '<button id="manager-refresh-shift" type="button" class="text-button">Refresh shift</button>' : ""}<button id="manager-load-draft" type="button" class="text-button" hidden>Load saved draft</button></div></div></div>
+  shell(`<div class="manager-heading"><div>${heading('Shift #'+active.id+' · '+businessDay(active.business_date),'Shift entries',perTill?'Enter cash in My till. Tap My nozzles to choose the meters you work on.':'Enter cash, UPI and card under Payments. Tap My nozzles to choose the meters you work on.')}</div><div class="manager-draft"><span id="manager-save-status" role="status" aria-live="polite">Loading your saved entries…</span><div class="workspace-actions"><button id="manager-import-figures" type="button" class="text-button">Load readings or payments</button><button id="manager-read-document" type="button" class="text-button">Read a receipt or delivery slip</button><button id="manager-save-now" type="button" class="text-button">Save now</button>${perTill ? '<button id="manager-refresh-shift" type="button" class="text-button">Refresh shift</button>' : ""}<button id="manager-load-draft" type="button" class="text-button" hidden>Load saved entries</button></div></div></div>
     ${perTill ? `<section class="card manager-till-banner"><div><h2>My till</h2><p><strong>${safe(session.name)}</strong></p><p id="manager-till-status" class="quiet" role="status">Checking tills…</p>
       <p id="manager-open-tills" class="quiet"></p></div>
       <button id="manager-my-till" type="button" class="primary">My till</button></section>` : ""}
     <form id="close-shift" class="manager-entry-form"><div class="manager-entry-layout"><div class="manager-entry-main">
-    <nav class="manager-entry-tabs" aria-label="Entry sections">${[['meters','Meters & stock'],['collections','Collections'],['deliveries','Tanker delivery'],['expenses',perTill?'Shift notes':'Expenses']].map(([id,label],i)=>`<button id="manager-tab-${id}" type="button" class="${i?'':'selected'}" aria-controls="manager-panel-${id}" ${i?'':'aria-current="true"'} data-manager-tab="${id}">${label}</button>`).join('')}</nav>
-    <section id="manager-panel-meters" class="card card-flow manager-panel"><header class="section-head"><div><h2>Meter readings</h2><p>Add the opening reading before using a nozzle. At the end, enter your closing readings.</p></div><button id="manager-choose-nozzles" type="button" class="secondary">My nozzles</button></header>
+    <nav class="manager-entry-tabs" aria-label="Entry sections">${[['meters','Meters & stock'],['collections','Payments'],['deliveries','Tanker delivery'],['expenses',perTill?'Shift notes':'Expenses']].map(([id,label],i)=>`<button id="manager-tab-${id}" type="button" class="${i?'':'selected'}" aria-controls="manager-panel-${id}" ${i?'':'aria-current="true"'} data-manager-tab="${id}">${label}</button>`).join('')}</nav>
+    <section id="manager-panel-meters" class="card card-flow manager-panel"><header class="section-head"><div><h2>Meter readings</h2><p>Choose your nozzles, then enter the meter reading before selling fuel and again when you finish.</p></div><button id="manager-choose-nozzles" type="button" class="secondary">My nozzles</button></header>
     <p id="manager-nozzle-count" class="quiet" role="status"></p><p id="manager-nozzles-empty" hidden>Choose My nozzles to show the meters you’re working on.</p><div class="nozzle-list">${active.nozzles.map(nozzle => managerMeterRow(nozzle, active.rates)).join("")}</div>
-    <div class="manager-stock"><h3>Physical closing stock <span class="quiet">(optional)</span></h3><div class="fuel-grid">${fuelNames.map(f=>numberField(f+' physical stock (L)','physical_'+f,{step:'0.001',placeholder:'Optional'})).join('')}</div></div></section>
-    <section id="manager-panel-collections" class="card card-flow manager-panel" hidden><header class="section-head"><div><h2>Collections</h2><p>${perTill ? "Enter UPI and card totals for the station. Record cash in My till." : "Enter shift totals. No individual customer details are needed."}</p></div></header><div class="field-grid">${Object.entries(managerMethods).filter(([key])=>!perTill||sharedPaymentMethods.includes(key)).map(([key,label])=>numberField(label+' collected (₹)',key)).join('')}${perTill ? "" : numberField('Actual cash counted (₹)','counted',{required:true})}</div>${perTill ? "" : '<button id="manager-count-cash" type="button" class="secondary">Count cash by denomination</button>'}
-    <details class="manager-optional business-record"><summary><span>Payment batch references (optional)</span></summary><div class="record-body"><p class="quiet">Use totals above, or enter every batch for a method here. Batch entries replace that method’s total.</p>${entrySection('payments','Payment batches',perTill?'UPI and card batches.':'Cash, UPI or card batches only.')}</div></details></section>
+    <div class="manager-stock"><h3>Fuel left in the tanks <span class="quiet">(optional)</span></h3><p class="quiet">If you checked the tanks at the end of the shift, enter the litres you measured.</p><div class="fuel-grid">${fuelNames.map(f=>numberField(f+' left in tank (litres)','physical_'+f,{step:'0.001',placeholder:'Optional'})).join('')}</div></div></section>
+    <section id="manager-panel-collections" class="card card-flow manager-panel" hidden><header class="section-head"><div><h2>Payments received</h2><p>${perTill ? "Enter the station’s UPI and card totals here. Enter each total once. Enter your cash in My till." : "Enter the total paid by cash, UPI and card during this shift."}</p></div></header><div class="field-grid">${Object.entries(managerMethods).filter(([key])=>!perTill||sharedPaymentMethods.includes(key)).map(([key,label])=>numberField(label+' collected (₹)',key)).join('')}${perTill ? "" : numberField('Actual cash counted (₹)','counted',{required:true})}</div>${perTill ? "" : '<button id="manager-count-cash" type="button" class="secondary">Count notes and coins</button>'}
+    <details class="manager-optional business-record"><summary><span>Payment references (optional)</span></summary><div class="record-body"><p class="quiet">You can enter the totals above or list the payments below. If you list payments, the app adds them up for you.</p>${entrySection('payments','Payments',perTill?'Add UPI or card payments here.':'Add cash, UPI or card payments here.')}</div></details></section>
     <section id="manager-panel-deliveries" class="card card-flow manager-panel" hidden>
       <header class="section-head"><div><h2>Did a tanker bring fuel?</h2>
         <p>If you received a tanker, enter the litres it delivered. Enter it once for the station. If no tanker came, leave this blank.</p>
@@ -194,8 +194,8 @@ function showManagerEntry(active){
         </div>
       </details>
     </section>
-    <section id="manager-panel-expenses" class="card card-flow manager-panel" hidden>${perTill ? "" : `<header class="section-head"><div><h2>Till expenses</h2><p>Record only expenses paid from this shift’s cash.</p></div></header>${numberField('Till expenses (₹)','expenses')}<label>Expense note (optional)<textarea name="expense_note" maxlength="250" rows="2"></textarea></label><details class="manager-optional business-record"><summary><span>Individual expenses (optional)</span></summary><div class="record-body">${entrySection('expenses','Expense entries','Detailed entries replace the expense total.')}</div></details>`}<label>Shift note (optional)<textarea name="shift_note" maxlength="1000" rows="3" placeholder="Anything the owner should know"></textarea></label></section>
-    </div><aside class="card card-flow reconciliation manager-totals"><h2>Shift totals</h2><dl class="key-values"><div><dt>Metered sales</dt><dd id="metered">—</dd></div><div><dt>Cash + UPI + card</dt><dd id="collections-total">—</dd></div><div><dt>Collections − sales</dt><dd id="collections-diff">—</dd></div></dl><p class="form-help">The owner handles credit and reconciles any difference.</p><dl class="key-values">${perTill ? '<div><dt>Opening cash</dt><dd id="opening-cash">—</dd></div>' : ""}<div><dt>Cash collected</dt><dd id="cash">—</dd></div><div><dt>Till expenses</dt><dd id="expenses">—</dd></div><div><dt>Expected cash</dt><dd id="expected">—</dd></div><div><dt>Counted cash</dt><dd id="counted">—</dd></div></dl><div class="result"><div><strong>Cash difference</strong><small>Counted − expected</small></div><output id="variance">—</output></div>${errorbox}<button class="primary">Review entries</button><p class="quiet submit-help">Reviewing won’t submit or lock your entries.</p></aside></div>
+    <section id="manager-panel-expenses" class="card card-flow manager-panel" hidden>${perTill ? "" : `<header class="section-head"><div><h2>Till expenses</h2><p>Record only expenses paid from this shift’s cash.</p></div></header>${numberField('Till expenses (₹)','expenses')}<label>Expense note (optional)<textarea name="expense_note" maxlength="250" rows="2"></textarea></label><details class="manager-optional business-record"><summary><span>Individual expenses (optional)</span></summary><div class="record-body">${entrySection('expenses','Expense entries','Detailed entries replace the expense total.')}</div></details>`}<label>Shift note (optional)<textarea name="shift_note" maxlength="1000" rows="3" placeholder="Tell the owner about anything that needs attention"></textarea></label></section>
+    </div><aside class="card card-flow reconciliation manager-totals"><h2>Shift totals</h2><dl class="key-values"><div><dt>Sales from the meters</dt><dd id="metered">—</dd></div><div><dt>Cash + UPI + card</dt><dd id="collections-total">—</dd></div><div><dt>Payments minus sales</dt><dd id="collections-diff">—</dd></div></dl><p class="form-help">The owner records fuel given on credit and checks any difference.</p><dl class="key-values">${perTill ? '<div><dt>Opening cash</dt><dd id="opening-cash">—</dd></div>' : ""}<div><dt>Cash collected</dt><dd id="cash">—</dd></div><div><dt>Till expenses</dt><dd id="expenses">—</dd></div><div><dt>Expected cash</dt><dd id="expected">—</dd></div><div><dt>Counted cash</dt><dd id="counted">—</dd></div></dl><div class="result"><div><strong>Cash difference</strong><small>Cash you counted minus expected cash</small></div><output id="variance">—</output></div>${errorbox}<button class="primary">Review entries</button><p class="quiet submit-help">Tap Review entries to check your work before sending it.</p></aside></div>
     ${perTill ? "" : managerCashCounter()}</form>`);
   const form=document.querySelector('#close-shift');
   showManagerNozzleSelection(form, active);
@@ -246,7 +246,7 @@ function bindShiftDraft(form, active) {
     conflict = true;
     loadButton.hidden = false;
     mirror();
-    message("Draft changed elsewhere. Check your unsaved figures before loading the saved version.");
+    message("Someone else changed these entries. Note your numbers before loading the saved entries.");
   };
   const mergeLatest = latest => {
     if (stopped) return false;
@@ -313,7 +313,7 @@ function bindShiftDraft(form, active) {
         if (error.status === 409) {
           message("This shift may have been submitted. Use Refresh shift to check.");
         } else {
-          message(canMirror ? "Not saved online · kept in this tab. Retry save." : "Not saved. Keep this page open and retry.");
+          message(canMirror ? "Saved only on this screen. Keep it open and tap Save now when your internet is back." : "Not saved. Keep this page open and retry.");
         }
       }
     })();
@@ -361,7 +361,7 @@ function bindShiftDraft(form, active) {
     await refreshManagerTills(active, form);
   });
   listen("manager-load-draft", () => {
-    moneyDialog("Load saved entries?", '<p class="money-dialog-intro">Check or write down your unsaved figures first. Loading the saved entries replaces the edits on this page.</p><button id="manager-confirm-load" type="button" class="primary">Load saved draft</button>');
+    moneyDialog("Load saved entries?", '<p class="money-dialog-intro">Check or write down your unsaved figures first. Loading the saved entries replaces the edits on this page.</p><button id="manager-confirm-load" type="button" class="primary">Load saved entries</button>');
     listen("manager-confirm-load", async () => {
       const latest = await api(path);
       stopManagerDraft();
@@ -383,7 +383,7 @@ function bindShiftDraft(form, active) {
     window.removeEventListener("beforeunload", unload);
     window.removeEventListener("online", save);
   };
-  message(dirty ? "Restored unsaved entries from this tab" : saved.data ? "Draft restored · " + timestamp(saved.saved_at) : "Ready for entries");
+  message(dirty ? "Restored unsaved entries from this tab" : saved.data ? "Saved entries loaded · " + timestamp(saved.saved_at) : "Nothing entered yet");
   if (conflict) markConflict();
   else if (dirty) timer = setTimeout(save, 500);
   return {save, refresh, version: () => version, isDirty: () => dirty, conflicted: () => conflict,
@@ -391,7 +391,7 @@ function bindShiftDraft(form, active) {
 }
 
 function managerCashCounter() {
-  return `<dialog id="manager-cash-dialog" aria-labelledby="manager-cash-title"><header class="money-dialog-header"><h2 id="manager-cash-title">Count cash</h2><button id="manager-cash-close" class="text-button" type="button" aria-label="Close cash counter">✕</button></header><div class="money-dialog-body"><div class="manager-cash-grid">${managerDenominations.map(value=>`<label>₹${value} × quantity<input name="cash_count_${value}" type="number" inputmode="numeric" step="1" min="0" max="1000000" placeholder="0"></label>`).join('')}</div>${numberField('Other cash (₹)','cash_count_other')}<div class="outgoing-net" id="manager-cash-total">₹0.00</div><button id="manager-cash-apply" type="button" class="primary">Use counted total</button><p class="form-error" role="alert" id="manager-cash-error"></p></div></dialog>`;
+  return `<dialog id="manager-cash-dialog" aria-labelledby="manager-cash-title"><header class="money-dialog-header"><h2 id="manager-cash-title">Count cash</h2><button id="manager-cash-close" class="text-button" type="button" aria-label="Close cash counter">✕</button></header><div class="money-dialog-body"><p class="money-form-hint">Enter how many notes or coins you have of each value. The app adds them up.</p><div class="manager-cash-grid">${managerDenominations.map(value=>`<label>₹${value} × quantity<input name="cash_count_${value}" type="number" inputmode="numeric" step="1" min="0" max="1000000" placeholder="0"></label>`).join('')}</div>${numberField('Other cash (₹)','cash_count_other')}<div class="outgoing-net" id="manager-cash-total">₹0.00</div><button id="manager-cash-apply" type="button" class="primary">Use counted total</button><p class="form-error" role="alert" id="manager-cash-error"></p></div></dialog>`;
 }
 
 function bindManagerCash(form){
@@ -443,7 +443,7 @@ async function showManagerReview(form,active,draft){
   const expected = opening + amounts.cash - expenses;
   const reviewRows=managerVisibleNozzles(active).map(n=>`<tr><th scope="row">${safe(n.code)}</th><td>${volume(n.opening)}</td><td>${volume(Math.round(Number(payload.closings[n.id])*1000))}</td></tr>`).join('');
   const entries=Object.fromEntries(Object.entries(payload.entries).map(([category,rows])=>[category,rows.map(r=>({...r,...(category==='deliveries'?{quantity:Math.round(Number(r.quantity)*1000)}:{amount:Math.round(Number(r.amount)*100)})}))]));
-  moneyDialog('Review shift entries',`<p class="money-dialog-intro">Shift #${active.id} · ${safe(businessDay(active.business_date))}. Check these figures before locking the shift.</p><div class="table-scroll"><table class="manager-review-table"><thead><tr><th>Nozzle</th><th>Opening</th><th>Closing</th></tr></thead><tbody>${reviewRows}</tbody></table></div><dl class="money-entry-details">${Object.entries(managerMethods).map(([key,label])=>`<div><dt>${label} collected</dt><dd>${money(amounts[key])}</dd></div>`).join('')}${tillInfo ? `<div><dt>Opening cash</dt><dd>${money(opening)}</dd></div>` : ''}<div><dt>Till expenses</dt><dd>${money(expenses)}</dd></div><div><dt>Expected cash</dt><dd>${money(expected)}</dd></div><div><dt>Counted cash</dt><dd>${money(counted)}</dd></div><div><dt>Cash difference</dt><dd>${money(counted-expected)}</dd></div>${fuelNames.map(f=>`<div><dt>${f} delivered</dt><dd>${volume(Math.round(Number(payload.deliveries[f]||0)*1000))}</dd></div><div><dt>${f} physical stock</dt><dd>${payload.physical[f]===''?'Not entered':volume(Math.round(Number(payload.physical[f])*1000))}</dd></div>`).join('')}</dl>${payload.expense_note?`<h3>Expense note</h3><p>${safe(payload.expense_note)}</p>`:''}${recordedEntries(entries,payload.shift_note)}<form id="manager-final-submit" class="money-form"><p class="money-form-hint">Credit and collection differences are handled by the owner. Submission locks your entries.</p>${errorbox}<button class="primary">Submit shift closing</button><button id="manager-edit-entries" type="button" class="secondary">Back to entries</button></form>`,true);
+  moneyDialog('Review shift entries',`<p class="money-dialog-intro">Shift #${active.id} · ${safe(businessDay(active.business_date))}. Check these numbers. If something is wrong, tap Back to entries.</p><div class="table-scroll"><table class="manager-review-table"><thead><tr><th>Nozzle</th><th>Opening</th><th>Closing</th></tr></thead><tbody>${reviewRows}</tbody></table></div><dl class="money-entry-details">${Object.entries(managerMethods).map(([key,label])=>`<div><dt>${label} collected</dt><dd>${money(amounts[key])}</dd></div>`).join('')}${tillInfo ? `<div><dt>Opening cash</dt><dd>${money(opening)}</dd></div>` : ''}<div><dt>Till expenses</dt><dd>${money(expenses)}</dd></div><div><dt>Expected cash</dt><dd>${money(expected)}</dd></div><div><dt>Counted cash</dt><dd>${money(counted)}</dd></div><div><dt>Cash difference</dt><dd>${money(counted-expected)}</dd></div>${fuelNames.map(f=>`<div><dt>${f} delivered</dt><dd>${volume(Math.round(Number(payload.deliveries[f]||0)*1000))}</dd></div><div><dt>${f} physical stock</dt><dd>${payload.physical[f]===''?'Not entered':volume(Math.round(Number(payload.physical[f])*1000))}</dd></div>`).join('')}</dl>${payload.expense_note?`<h3>Expense note</h3><p>${safe(payload.expense_note)}</p>`:''}${recordedEntries(entries,payload.shift_note)}<form id="manager-final-submit" class="money-form"><p class="money-form-hint">Tap Submit shift closing when the numbers are right. This sends the shift to the owner and closes it.</p>${errorbox}<button class="primary">Submit shift closing</button><button id="manager-edit-entries" type="button" class="secondary">Back to entries</button></form>`,true);
   listen('manager-edit-entries',()=>{document.querySelector('#money-dialog').close();form.querySelector('button.primary').focus();});
   bindForm('manager-final-submit',async()=>{
     if(draft.conflicted())throw Error('This draft changed elsewhere. Go back and load the saved draft before submitting.');

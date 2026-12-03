@@ -66,23 +66,23 @@ function showManagerTill(active, sharedForm, till, {expense, openingCash}) {
   });
   const dataFields = closed ? `<dl class="money-entry-details">${tillMoneyFields.map(([key, label]) =>
     `<div><dt>${label}</dt><dd>${money(till[key])}</dd></div>`).join("")}</dl>` :
-    `<p class="money-form-hint">Enter the cash already in your till at the start. Include it when counting the cash at close.</p>
+    `<p class="money-form-hint">Count the cash in your till when you start. At the end, count all the cash in the till again, including the cash you started with.</p>
     ${field("opening_cash", "Opening cash", true)}
     ${till ? `<div class="money-form-grid">${field("cash", "Cash collected")}${field("expenses", "Till expenses")}</div>
       ${field("counted", "Closing cash count")}
-      <button type="button" id="manager-count-cash" class="secondary">Count cash by denomination</button>
+      <button type="button" id="manager-count-cash" class="secondary">Count notes and coins</button>
       <dl class="money-entry-details till-preview"><div><dt>Expected cash</dt><dd id="my-till-expected">—</dd></div>
         <div><dt>Difference</dt><dd id="my-till-difference">—</dd></div></dl>
       ${managerCashCounter()}` : ""}`;
   const expenseDetails = till && !closed ? `<details class="business-record manager-optional">
-    <summary>Cash batches and expense details</summary><div class="record-body money-form">
+    <summary>Cash payment and expense details (optional)</summary><div class="record-body money-form">
       <label>Expense note (optional)<textarea name="expense_note" rows="2" maxlength="250">${safe(till.expense_note)}</textarea></label>
-      ${entrySection("payments", "Cash batches", "Batch entries calculate this till’s cash collected.")}
-      ${entrySection("expenses", "Till expense entries", "Detailed entries calculate this till’s expenses.")}
+      ${entrySection("payments", "Cash batches", "List cash payments here if you want the app to add them up.")}
+      ${entrySection("expenses", "Till expense entries", "List money spent from this till if you want the app to add it up.")}
     </div></details>` : "";
   moneyDialog(title, `<form id="manager-till-form" class="money-form">
     ${local ? `<p class="money-form-hint" id="till-draft-message">${sameVersion ? "Unsaved entries restored from this tab."
-      : "This till was updated elsewhere. Check the saved figures before using unsaved entries from this tab."}</p>` : ""}
+      : "This till was changed on another screen. Compare the numbers before using the unsaved entries from this screen."}</p>` : ""}
     ${dataFields}
     ${local && !sameVersion && till && !closed ? '<button type="button" class="secondary" id="restore-till-draft">Load unsaved entries from this tab</button>' : ""}
     ${local ? '<button type="button" class="text-button" id="discard-till-draft">Discard unsaved till entries</button>' : ""}
@@ -97,7 +97,7 @@ function showManagerTill(active, sharedForm, till, {expense, openingCash}) {
     const values = fields(submitted);
     if (action === "close" && values.counted === "") {
       submitted.elements.counted.focus();
-      throw Error("Enter your closing cash count. Enter 0 if there is no cash in the till.");
+      throw Error("Count the cash in your till and enter the amount. Enter 0 if the till is empty.");
     }
     const response = await api(tillPath(active), {action, version: till?.version,
       opening_cash: values.opening_cash, cash: values.cash, expenses: values.expenses, counted: values.counted,
@@ -138,7 +138,7 @@ function showManagerTill(active, sharedForm, till, {expense, openingCash}) {
       try {
         const data = {version: till.version, values: fields(form), entries: collectEntries(form)};
         sessionStorage.setItem(tillDraftKey(active), JSON.stringify(data));
-        status.textContent = "Unsaved changes in this tab. Tap Save till to keep them online.";
+        status.textContent = "Tap Save till to keep these changes. Tap Close till when you’re done for the shift.";
         showManagerTillStatus(active, sharedForm);
       } catch {
         status.textContent = "Keep this page open until you can save your till online.";

@@ -40,7 +40,7 @@ test('Automation imports, recurring drafts, document review, bank matching and m
   // Feed credentials are displayed once, accept canonical gateway data, and can be revoked.
   await page.getByRole('button',{name:'+ Add feed connection',exact:true}).click();await dialog.getByLabel('Connection name').fill('Pump gateway');await dialog.getByLabel('Data type').selectOption('meters');await dialog.getByRole('button',{name:'Create connection',exact:true}).click();const endpoint=await dialog.getByLabel('Endpoint').inputValue(),token=await dialog.getByLabel('Bearer token').inputValue();assert.ok(endpoint.includes('/api/feeds/'));const pushed=await context.request.post(endpoint,{headers:{Authorization:'Bearer '+token},data:{rows:[{date:shiftDate,nozzle:'P-01',reading:120},{date:shiftDate,nozzle:'D-01',reading:220}]}});assert.equal(pushed.status(),200,await pushed.text());await dialog.getByRole('button',{name:'Done',exact:true}).click();await dialog.waitFor({state:'hidden'});
   // Managers only apply imports to an editable shift draft, never to financial ledgers.
-  await post('manager/shift',{openings:{}});const manager=await context.newPage();manager.on('pageerror',e=>errors.push(e.message));manager.setDefaultTimeout(15000);await manager.goto(origin+'/manager');await manager.getByRole('heading',{name:'Shift entries',exact:true}).waitFor();await manager.getByRole('button',{name:'Import figures',exact:true}).click();const md=manager.locator('#money-dialog');await md.locator('input[type="checkbox"]').nth(0).check();await md.locator('input[type="checkbox"]').nth(1).check();await md.getByRole('button',{name:'Apply selected figures',exact:true}).click();await md.waitFor({state:'hidden'});assert.equal(await manager.getByLabel('P-01 closing reading (L)').inputValue(),'120.000');
+  await post('manager/shift',{openings:{}});const manager=await context.newPage();manager.on('pageerror',e=>errors.push(e.message));manager.setDefaultTimeout(15000);await manager.goto(origin+'/manager');await manager.getByRole('heading',{name:'Shift entries',exact:true}).waitFor();await manager.getByRole('button',{name:'Load readings or payments',exact:true}).click();const md=manager.locator('#money-dialog');await md.locator('input[type="checkbox"]').nth(0).check();await md.locator('input[type="checkbox"]').nth(1).check();await md.getByRole('button',{name:'Add selected figures to shift',exact:true}).click();await md.waitFor({state:'hidden'});assert.equal(await manager.getByLabel('P-01 closing reading (L)').inputValue(),'120.000');
   // A manager can choose a photo without a configured provider, review it, then save the draft.
   const receiptPath = path.join(dir, 'receipt.png');
   await promisify(execFile)(process.env.PYTHON || 'python3', ['-c', `
@@ -51,7 +51,7 @@ with Image.new("RGB", (800, 320), "white") as receipt:
         font=ImageFont.load_default(size=44), fill="black", spacing=10)
     receipt.save(sys.argv[1])
 `, receiptPath]);
-  await manager.getByRole('button', {name:'Read receipt / challan', exact:true}).click();
+  await manager.getByRole('button', {name:'Read a receipt or delivery slip', exact:true}).click();
   await md.getByLabel('Document type').selectOption('expense');
   const chooser = manager.waitForEvent('filechooser');
   await md.getByLabel('Choose a photo or PDF').click();

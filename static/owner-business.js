@@ -335,14 +335,14 @@ function fillCorrectionForm(form, shift) {
 
 async function openManagerRequests() {
   const requests = await api('/corrections');
-  shell(`${heading('', 'Owner requests', 'Send the correct figures and a short explanation so the owner can update the report.')}
+  shell(`${heading('', 'Owner requests', 'If the owner asks about a shift, read the question and send your answer below.')}
     <div class="stack request-list">${requests.length ? requests.map(item => `<article class="card card-flow">
       <header class="section-head"><div><h2>Shift #${item.shift_id}</h2><p>${safe(item.requester)} · ${timestamp(item.requested_at)}</p></div>
-        ${moneyBadge(item.resolved_at ? 'Closed' : item.responded_at ? 'Awaiting owner' : 'Needs response', item.resolved_at ? 'neutral' : item.responded_at ? 'positive' : 'warning')}</header>
+        ${moneyBadge(item.resolved_at ? 'Closed' : item.responded_at ? 'Awaiting owner' : 'Please reply', item.resolved_at ? 'neutral' : item.responded_at ? 'positive' : 'warning')}</header>
       ${requestDetails(item)}
-      ${!item.resolved_at && !item.responded_at ? `<form id="respond-${item.id}" class="business-form">${businessNote('Correct figures / explanation', 'response', true, 1000)}${errorbox}<button class="primary">Send response</button></form>` : ''}
+      ${!item.resolved_at && !item.responded_at ? `<form id="respond-${item.id}" class="business-form">${businessNote('Your answer and any corrected numbers', 'response', true, 1000)}${errorbox}<button class="primary">Send answer</button></form>` : ''}
     </article>`).join('') : `<section class="card empty-card">
-      ${navigationIcon('requests')}<div><h2>No requests from the owner</h2><p>Requests for shift details will appear here.</p></div>
+      ${navigationIcon('requests')}<div><h2>No requests from the owner</h2><p>If the owner has a question about a shift, you’ll see it here.</p></div>
     </section>`}</div>`, 'requests');
   requests.forEach(item => { if (!item.resolved_at && !item.responded_at) bindForm('respond-' + item.id, async form => {
     await api('/corrections/' + item.id + '/respond', fields(form)); await openManagerRequests();
