@@ -304,8 +304,8 @@ Enter each payment total once. Enter cash in My till.|हर तरह के �
 Enter the total for each way customers paid during this shift.|इस शिफ्ट में हर तरह के भुगतान की कुल रकम भरें।|या शिफ्टमधील प्रत्येक प्रकारच्या पेमेंटची एकूण रक्कम भरा.
 Total payments received|कुल मिले पैसे|मिळालेले एकूण पैसे
 Review my work|अपना काम जाँचें|तुमचे काम तपासा
-Review your nozzles and till. The owner closes the station shift.|अपने नोज़ल और कैश बॉक्स की जानकारी जाँचें। मालिक स्टेशन की शिफ्ट बंद करेंगे।|तुमचे नोझल आणि कॅश बॉक्स तपासा. मालक स्टेशनची शिफ्ट बंद करतील.
-Check your meter readings and cash count. The owner will close the station shift.|अपने मीटर की रीडिंग और गिनी हुई रकम जाँचें। मालिक स्टेशन की शिफ्ट बंद करेंगे।|तुमचे मीटर रीडिंग आणि मोजलेली रोख रक्कम तपासा. मालक स्टेशनची शिफ्ट बंद करतील.
+Review your nozzles and till before you finish.|काम खत्म करने से पहले अपने नोज़ल और कैश बॉक्स की जानकारी जाँचें।|काम पूर्ण करण्याआधी तुमचे नोझल आणि कॅश बॉक्स तपासा.
+Check your meter readings and cash count, then tap Finish my work.|मीटर की रीडिंग और गिनी हुई रकम जाँचें, फिर मेरा काम पूरा दबाएँ।|मीटर रीडिंग आणि मोजलेली रोख रक्कम तपासा, मग माझे काम पूर्ण दाबा.
 Open My till and close your till before finishing.|काम खत्म करने से पहले मेरा कैश बॉक्स खोलें और कैश बॉक्स बंद करें।|काम पूर्ण करण्याआधी माझा कॅश बॉक्स उघडा आणि कॅश बॉक्स बंद करा.
 Save your entries online before finishing.|काम खत्म करने से पहले इंटरनेट चालू करके जानकारी सेव करें।|काम पूर्ण करण्याआधी इंटरनेट सुरू करून माहिती जतन करा.
 Add the opening readings for your nozzles.|अपने नोज़ल की शुरू की रीडिंग भरें।|तुमच्या नोझलचे सुरुवातीचे रीडिंग भरा.
@@ -323,6 +323,11 @@ Enter opening readings|शुरू की रीडिंग भरें|स�
 Check the readings shown. Enter any missing readings before you start selling fuel.|दिख रही रीडिंग जाँचें। जो रीडिंग खाली हैं, उन्हें बिक्री शुरू करने से पहले भरें।|दिसणारे रीडिंग तपासा. विक्री सुरू करण्याआधी रिकामे रीडिंग भरा.
 There is no open shift yet. Choose your shift to start.|अभी कोई शिफ्ट नहीं चल रही। शुरू करने के लिए अपनी शिफ्ट चुनें।|सध्या शिफ्ट चालू नाही. सुरू करण्यासाठी तुमची शिफ्ट निवडा.
 The station shift changed. Check the shift before continuing.|स्टेशन की शिफ्ट बदल गई। आगे जाने से पहले शिफ्ट जाँचें।|स्टेशनची शिफ्ट बदलली आहे. पुढे जाण्याआधी शिफ्ट तपासा.
+Your work is finished|आपका काम पूरा हो गया|तुमचे काम पूर्ण झाले
+The owner can complete any missing readings in Operations.|मालिक बची हुई रीडिंग Operations में भर सकते हैं।|मालक उरलेले रीडिंग Operations मध्ये भरू शकतात.
+Check shift status|शिफ्ट की स्थिति देखें|शिफ्टची स्थिती पाहा
+Return to entries|जानकारी पर लौटें|माहितीवर परत जा
+Shift closed. You can choose the next shift.|शिफ्ट बंद हो गई। अब अगली शिफ्ट चुन सकते हैं।|शिफ्ट बंद झाली. आता पुढची शिफ्ट निवडू शकता.
 `;
 
 const managerTranslations = new Map(managerPhrases.trim().split("\n").map(line => {
@@ -330,6 +335,7 @@ const managerTranslations = new Map(managerPhrases.trim().split("\n").map(line =
   return [en, {en, hi, mr}];
 }));
 const managerPatterns = [
+  [/^Shift #(\d+) is still open for the station\. You can start the next shift after this one is closed\.$/, "स्टेशन की शिफ्ट #$1 अभी चालू है। यह बंद होने के बाद अगली शिफ्ट शुरू करें।", "स्टेशनची शिफ्ट #$1 अजून चालू आहे. ती बंद झाल्यावर पुढची शिफ्ट सुरू करा."],
   [/^M(\d+) · Machine \1$/, "M$1 · मशीन $1", "M$1 · मशीन $1"],
   [/^Shift 1 · 8 am to 2 pm(.*)$/, "शिफ्ट 1 · सुबह 8 से दोपहर 2 बजे$1", "शिफ्ट 1 · सकाळी 8 ते दुपारी 2$1"],
   [/^Shift 2 · 2 pm to 8 pm(.*)$/, "शिफ्ट 2 · दोपहर 2 से रात 8 बजे$1", "शिफ्ट 2 · दुपारी 2 ते रात्री 8$1"],

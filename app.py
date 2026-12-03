@@ -119,6 +119,10 @@ CREATE TABLE IF NOT EXISTS manager_shift_nozzles (
     PRIMARY KEY(shift_id, manager_id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_open_shift ON shifts(station_id) WHERE submitted_at IS NULL;
+CREATE TABLE IF NOT EXISTS manager_shift_finishes (
+    shift_id INTEGER NOT NULL REFERENCES shifts(id), manager_id INTEGER NOT NULL REFERENCES users(id),
+    till_version INTEGER NOT NULL, PRIMARY KEY(shift_id, manager_id)
+);
 CREATE INDEX IF NOT EXISTS submitted_shifts_by_date ON shifts(station_id, business_date, id)
     WHERE submitted_at IS NOT NULL;
 CREATE TABLE IF NOT EXISTS shift_owner_credits (
@@ -766,7 +770,7 @@ def save_shift_credit(db, user, body, credit_id=None):
     return {"ok": True}
 
 
-def submit_shift(db, user, shift_id, body, *, revision=False, from_draft=False):
+def submit_shift(db, user, shift_id, body, *, revision=False, from_draft=False, after_handoff=False):
     sid = user["station_id"]
     with transaction(db, immediate=True):
         row = db.execute("SELECT * FROM shifts WHERE id = ? AND station_id = ?", (shift_id, sid)).fetchone()
@@ -784,6 +788,7 @@ def submit_shift(db, user, shift_id, body, *, revision=False, from_draft=False):
             data = saved["data"] or {"values": {}, "entries": {}}
             values = data["values"]
             body = {
+                "draft_version": saved["version"],
                 "till_revision": body.get("till_revision"),
                 "closings": {str(nozzle["id"]): values.get(f"closing_{nozzle['id']}") for nozzle in draft["nozzles"]},
                 "collections": {method: values.get(method) for method in ("upi", "card")},
@@ -793,6 +798,11 @@ def submit_shift(db, user, shift_id, body, *, revision=False, from_draft=False):
                 "shift_note": values.get("shift_note", ""),
                 "entries": data["entries"],
             }
+            if after_handoff:
+                finished = {row["manager_id"]: row["till_version"] for row in db.execute(
+                    "SELECT manager_id, till_version FROM manager_shift_finishes WHERE shift_id = ?", (shift_id,))}
+                if any(till["version"] != finished.get(till["manager_id"]) for till in load_tills(db, shift_id)):
+                    fail("Other managers are still finishing their work.", 409)
         payment_limit = 100
         original = None
         if revision:
@@ -933,6 +943,51 @@ def submit_shift(db, user, shift_id, body, *, revision=False, from_draft=False):
             result["collection_total"] -= owner_credit
             result["collection_difference"] -= owner_credit
         return result
+
+
+def manager_finish_shift(db, user, shift_id, body):
+    sid = user["station_id"]
+    manager_id = user["id"]
+    action = body.get("action")
+    with transaction(db, immediate=True):
+        row = db.execute("SELECT * FROM shifts WHERE station_id = ? AND id = ?", (sid, shift_id)).fetchone()
+        if not row:
+            fail("Shift not found.", 404)
+        if row["submitted_at"]:
+            return {"closed": True}
+        if action == "resume":
+            db.execute("DELETE FROM manager_shift_finishes WHERE shift_id = ? AND manager_id = ?", (shift_id, manager_id))
+            return {"closed": False}
+        if action != "finish" or not open_shift_public(row).get("per_till"):
+            fail("Choose a valid shift handoff.")
+        tills = load_tills(db, shift_id)
+        till = next((till for till in tills if till["manager_id"] == manager_id), None)
+        if not till or not till["closed_at"]:
+            fail("Close your till before finishing.", 409)
+        saved = unpack_draft(db.execute(*draft_query(sid, shift_id)).fetchone())
+        if type(body.get("draft_version")) is not int or body["draft_version"] != saved["version"]:
+            fail("The entries changed. Review your work again.", 409)
+        selection = db.execute("SELECT nozzle_ids FROM manager_shift_nozzles WHERE shift_id = ? AND manager_id = ?",
+                               (shift_id, manager_id)).fetchone()
+        values = (saved["data"] or {}).get("values", {})
+        selected = set(json.loads(selection["nozzle_ids"])) if selection else None
+        for nozzle in open_shift_public(row)["nozzles"]:
+            if selected is not None and nozzle["id"] not in selected:
+                continue
+            label = f'{nozzle["code"]} closing reading'
+            closing = number(values.get(f'closing_{nozzle["id"]}'), 3, label)
+            if nozzle["opening"] is None or closing < nozzle["opening"]:
+                fail(f"Check the opening and closing readings for {nozzle['code']}.")
+        db.execute("""INSERT INTO manager_shift_finishes VALUES (?, ?, ?)
+                      ON CONFLICT(shift_id, manager_id) DO UPDATE SET till_version = excluded.till_version""",
+                   (shift_id, manager_id, till["version"]))
+        versions = {"draft_version": saved["version"], "till_revision": till_revision(tills)}
+    try:
+        submit_shift(db, user, shift_id, versions, from_draft=True, after_handoff=True)
+    except RequestError:
+        # Keep the personal handoff saved when station figures still need attention.
+        return {"closed": False}
+    return {"closed": True}
 
 
 def stock_query(sid, fuel):
@@ -1875,10 +1930,13 @@ class Request:
                         if selection:
                             result["active"]["my_nozzle_ids"] = json.loads(selection["nozzle_ids"])
                         if result["active"].get("per_till"):
-                            till = db.execute("SELECT data_json FROM shift_tills WHERE shift_id = ? AND manager_id = ?",
-                                              (result["active"]["id"], user["id"])).fetchone()
+                            till = db.execute("""SELECT t.data_json, f.manager_id IS NOT NULL AS finished
+                                FROM shift_tills t LEFT JOIN manager_shift_finishes f
+                                  ON f.shift_id = t.shift_id AND f.manager_id = t.manager_id AND f.till_version = t.version
+                                WHERE t.shift_id = ? AND t.manager_id = ?""", (result["active"]["id"], user["id"])).fetchone()
                             if till:
                                 result["active"]["my_till_opening_cash"] = json.loads(till["data_json"])["opening_cash"]
+                                result["active"]["my_work_finished"] = bool(till["finished"])
                 else:
                     result = start_shift(db, user, data)
             elif role == "manager" and method == "POST" and route == "/shift/opening-readings":
@@ -1932,6 +1990,9 @@ class Request:
             except sqlite3.IntegrityError:
                 fail("This salary, bill or bank reference already exists. Review the original record.", 409)
         if role == "manager":
+            finish = re.fullmatch(r"/shifts/([0-9]{1,18})/finish-work", route)
+            if finish and method == "POST":
+                return manager_finish_shift(db, user, int(finish[1]), data)
             joining = re.fullmatch(r"/shifts/([0-9]{1,18})/join", route)
             if joining and method == "POST":
                 return join_shift(db, user, int(joining[1]), data)

@@ -510,6 +510,30 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(other.request(start)[1]["active"]["my_till_opening_cash"], 6000)
         self.assertEqual(self.expect(200, start)["active"]["my_nozzle_ids"], [1])
 
+    def test_finish_work_closes_a_complete_station_shift(self):
+        self.login()
+        root = "/api/manager/shift"
+        shift = self.expect(200, root, {
+            "openings": {"1": 100, "2": 200}, "opening_cash": 50, "nozzle_ids": [1, 2],
+        })
+        path = f"/api/manager/shifts/{shift['id']}"
+        self.expect(200, path + "/draft", {"version": 0, "data": {
+            "values": {"closing_1": "101", "closing_2": "202"}, "entries": {},
+        }})
+        finish = {"action": "finish", "draft_version": 1}
+        self.expect(409, path + "/finish-work", finish)
+        till = self.expect(200, path + "/tills")
+        self.expect(200, path + "/tills", {"action": "close", "version": till["mine"]["version"],
+                                          "opening_cash": 50, "counted": 50})
+        self.expect(409, path + "/finish-work", finish | {"draft_version": 0})
+        self.assertTrue(self.expect(200, path + "/finish-work", finish)["closed"])
+        self.assertTrue(self.expect(200, path + "/finish-work", finish)["closed"])
+        self.assertIsNone(self.expect(200, root)["active"])
+        report = self.expect(200, "/api/owner/daily-report")
+        self.assertEqual([row["id"] for row in report["shifts"]], [shift["id"]])
+        following = self.expect(200, root, {"opening_cash": 0, "nozzle_ids": [1, 2]})
+        self.assertEqual([row["opening"] for row in following["nozzles"]], [101000, 202000])
+
     def test_independent_tills_lock_and_reconcile_one_station_shift(self):
         self.login()
         credentials = {"identifier": "9000000003", "password": "AnotherManagerPass!"}

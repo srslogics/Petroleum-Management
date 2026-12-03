@@ -385,7 +385,11 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await review.getByRole('heading', {name:'Review my work'}).waitFor();
   assert.equal(await review.getByRole('rowheader', {name:'M2-N2', exact:true}).count(), 0);
   await review.getByRole('button', {name:'Finish my work'}).click();
-  await page.getByText('Your work is saved. The owner can finish the station shift.').waitFor();
+  await page.getByRole('heading', {name:'Choose your shift', exact:true}).waitFor();
+  await page.getByRole('heading', {name:'Your work is finished', exact:true}).waitFor();
+  await page.reload();
+  await page.getByRole('heading', {name:'Your work is finished', exact:true}).waitFor();
+  await page.getByLabel('Choose your shift', {exact:true}).selectOption('2');
   assert.equal((await (await context.request.get(origin + '/api/manager/shift')).json()).active.id, 2);
   await openShift.getByRole('button', {name:'Review and close shift'}).click();
   const closingReview = owner.getByRole('dialog', {name:'Review station shift'});
@@ -400,8 +404,9 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await openShift.getByRole('button', {name:'Review and close shift'}).click();
   await closingReview.getByRole('button', {name:'Close station shift', exact:true}).click();
   await owner.getByText('Station shift closed. It is now in the Daily report.').waitFor();
-  await page.getByRole('button', {name:'Refresh shift', exact:true}).click();
+  await page.getByRole('button', {name:'Check shift status', exact:true}).click();
   await page.getByRole('heading', {name:'Open a shift', exact:true}).waitFor();
+  assert.equal(await page.getByLabel('Choose your shift', {exact:true}).inputValue(), '2');
   await owner.getByRole('button', {name:'Daily report', exact:true}).click();
   const secondShiftPanel = owner.locator('#daily-shift-2');
   const secondShiftSummary = secondShiftPanel.locator('summary').first();
