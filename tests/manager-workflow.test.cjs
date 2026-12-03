@@ -35,7 +35,7 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   browser=await (process.env.MANAGER_TEST_WEBKIT==='1' ? webkit : chromium).launch({headless:true});const context=await browser.newContext({viewport:{width:1440,height:1000},serviceWorkers:'block'});const page=await context.newPage();page.setDefaultTimeout(15000);
   const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('requestfailed',r=>{if(['script','stylesheet','font'].includes(r.resourceType()))errors.push(r.url());});
   const login=await context.request.post(origin+'/api/manager/login',{data:{email:'manager@demo.local',password:'ManagerDemo123!'}});assert.equal(login.status(),200);
-  await page.goto(origin+'/manager');await page.getByRole('button',{name:'Open shift',exact:true}).waitFor();
+  await page.goto(origin+'/manager');await page.getByRole('heading',{name:'Choose your shift',exact:true}).waitFor();
   // An existing shift stays on the previous cash workflow until it is submitted.
   assert.equal((await context.request.post(origin + '/api/manager/shift', {
     data:{openings:{1:'100',2:'200'}},
@@ -175,12 +175,9 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
     await nozzleForm.getByRole('button', {name:'Add nozzle', exact:true}).click();
     await owner.getByRole('status').getByText('Nozzle added.').waitFor();
   }
-  await page.getByRole('button', {name:'Refresh readings', exact:true}).click();
-  await page.getByText('Latest opening readings loaded.', {exact:true}).waitFor();
-  await page.getByRole('heading', {name:'M1 · Machine 1', exact:true}).waitFor();
-  await page.getByRole('heading', {name:'M3', exact:true}).waitFor();
-  await page.getByRole('heading', {name:'High-flow pump', exact:true}).waitFor();
-  assert.equal(await page.getByRole('heading', {name:'M2 · Machine 2', exact:true}).count(), 0);
+  await page.reload();
+  await page.getByRole('heading', {name:'Choose your shift', exact:true}).waitFor();
+  assert.ok(!await page.getByRole('heading', {name:'Opening readings', exact:true}).isVisible());
   const schedule = page.getByLabel('Choose your shift');
   assert.deepEqual(await schedule.locator('option').allTextContents(), [
     'Shift 1 · 8 am to 2 pm', 'Shift 2 · 2 pm to 8 pm', 'Shift 3 · 8 pm to 8 am',
@@ -208,46 +205,63 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await second.getByLabel('Password', {exact:true}).fill(secondCredentials.password);
   await second.getByRole('button', {name:'Sign in', exact:true}).click();
   await second.getByRole('heading', {name:'Open a shift', exact:true}).waitFor();
-  await second.getByRole('button', {name:'Join open shift', exact:true}).click();
+  await second.getByRole('button', {name:'Find open shift', exact:true}).click();
   await second.getByText('There is no open shift yet.', {exact:false}).waitFor();
-  await second.getByLabel('Opening cash in your till (₹)', {exact:true}).fill('200');
 
+  await page.getByRole('button', {name:'Choose nozzles', exact:true}).click();
+  await page.getByRole('heading', {name:'Choose your machines and nozzles', exact:true}).waitFor();
+  assert.ok(await page.getByRole('button', {name:'Enter opening readings', exact:true}).isDisabled());
+  await page.locator('[data-setup-step="2"]').getByText('M1 · Machine 1', {exact:true}).click();
+  await page.getByRole('checkbox', {name:'M1-N1 · MS (Petrol)', exact:true}).check();
+  await page.getByRole('checkbox', {name:'M1-N2 · HSD (Diesel)', exact:true}).check();
+  await page.locator('[data-setup-step="2"]').getByText('M3', {exact:true}).click();
+  await page.getByRole('checkbox', {name:'M2-N1 · MS (Petrol)', exact:true}).check();
+  await page.getByRole('button', {name:'Enter opening readings', exact:true}).click();
+  assert.ok(!await page.locator('[name="opening_4"]').isVisible());
   await page.getByLabel('Opening cash in your till (₹)', {exact:true}).fill('100');
-  assert.equal(await page.locator('[name="opening_3"]').inputValue(), '');
-  assert.equal(await page.locator('[name="opening_4"]').inputValue(), '');
+  await page.getByRole('button', {name:'Open shift', exact:true}).click();
+  assert.equal(await page.locator('[name="opening_3"]').evaluate(input => input === document.activeElement), true);
+  await page.locator('[name="opening_3"]').fill('700.25');
+  await page.getByRole('button', {name:'Back', exact:true}).click();
+  await page.getByRole('button', {name:'Enter opening readings', exact:true}).click();
+  assert.equal(await page.locator('[name="opening_3"]').inputValue(), '700.25');
   await page.getByRole('button', {name:'Open shift', exact:true}).click();
   await page.getByRole('heading', {name:'Shift entries', exact:true}).waitFor();
-  await page.getByRole('button', {name:'Add M2-N2 opening reading'}).waitFor();
-  assert.equal(await page.getByLabel('M2-N2 closing reading (L)').count(), 0);
+  await page.getByText(/^Shift 3 · 8 pm to 8 am/).waitFor();
   const startedShift = await (await context.request.get(origin + '/api/manager/shift')).json();
   assert.equal(startedShift.active.shift_slot, 3);
-  await page.getByText(/^Shift 3 · 8 pm to 8 am/).waitFor();
-  assert.deepEqual(startedShift.active.nozzles.map(nozzle => nozzle.opening), [110000,210000,null,null]);
+  assert.deepEqual(startedShift.active.my_nozzle_ids, [1, 2, 3]);
+  assert.deepEqual(startedShift.active.nozzles.map(nozzle => nozzle.opening), [110000,210000,700250,null]);
   assert.equal(await page.getByLabel('M1-N1 closing reading (L)').inputValue(), '');
   assert.equal(await page.evaluate(() => Object.keys(sessionStorage).filter(k => k.startsWith('tuljai-draft:') && k.endsWith(':1')).length), 0);
+
   const secondTill = second.locator('#money-dialog');
-  await second.getByRole('button', {name:'Open shift', exact:true}).click();
-  await secondTill.getByRole('heading', {name:'Open your till'}).waitFor();
-  assert.equal(await secondTill.getByLabel('Opening cash (₹)', {exact:true}).inputValue(), '200');
-  await secondTill.getByRole('button', {name:'Open till', exact:true}).click();
-  await secondTill.waitFor({state:'hidden'});
+  await second.getByRole('button', {name:'Find open shift', exact:true}).click();
+  await second.getByText('The station shift is already open.', {exact:false}).waitFor();
+  assert.equal(await second.getByLabel('Choose your shift', {exact:true}).inputValue(), '3');
+  await second.getByRole('button', {name:'Choose nozzles', exact:true}).click();
+  await language.selectOption('hi');
+  await second.getByRole('heading', {name:'अपनी मशीन और नोज़ल चुनें', exact:true}).waitFor();
+  await language.selectOption('en');
+  await second.locator('[data-setup-step="2"]').getByText('High-flow pump', {exact:true}).click();
+  await second.getByRole('checkbox', {name:'M2-N2 · HSD (Diesel)', exact:true}).check();
+  await second.getByRole('button', {name:'Enter opening readings', exact:true}).click();
+  assert.ok(!await second.locator('[name="opening_1"]').isVisible());
+  await second.locator('[name="opening_4"]').fill('800.5');
+  await language.selectOption('mr');
+  await second.getByRole('heading', {name:'सुरुवातीची मीटर रीडिंग', exact:true}).waitFor();
+  assert.equal(await second.locator('[name="opening_4"]').inputValue(), '800.5');
+  await language.selectOption('en');
+  await second.getByLabel('Opening cash in your till (₹)', {exact:true}).fill('200');
+  await second.getByRole('button', {name:'Join open shift', exact:true}).click();
+  await second.getByRole('heading', {name:'Shift entries', exact:true}).waitFor();
   await second.getByText('2 tills open for this shift.', {exact:false}).waitFor();
+
   await owner.getByRole('button', {name:'Operations', exact:true}).click();
   const openShift = owner.getByRole('region', {name:'Current open shift'});
   await openShift.getByRole('heading', {name:'Manager tills'}).waitFor();
   await openShift.getByText('Asha Patil', {exact:true}).waitFor();
   await openShift.getByText('Ravi Kumar', {exact:true}).waitFor();
-  await openShift.getByText('Awaiting opening reading', {exact:true}).first().waitFor();
-  assert.equal(await openShift.getByText('Awaiting opening reading', {exact:true}).count(), 2);
-  await page.getByRole('button', {name:'Add M2-N1 opening reading'}).click();
-  await review.getByLabel('Opening reading (L)', {exact:true}).fill('700.25');
-  await review.getByRole('button', {name:'Save opening reading'}).click();
-  await review.waitFor({state:'hidden'});
-  await second.getByRole('button', {name:'Add M2-N2 opening reading'}).click();
-  await secondTill.getByLabel('Opening reading (L)', {exact:true}).fill('800.5');
-  await secondTill.getByRole('button', {name:'Save opening reading'}).click();
-  await secondTill.waitFor({state:'hidden'});
-  await openShift.getByRole('button', {name:'Refresh status'}).click();
   await openShift.getByText('Recorded by Ravi Kumar', {exact:true}).waitFor();
   await second.getByRole('button', {name:'Read a receipt or delivery slip', exact:true}).click();
   await secondTill.getByLabel('Document type').selectOption('expense');
@@ -277,11 +291,11 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   assert.equal(await page.getByLabel('HP Pay collected (₹)').inputValue(), '170');
   assert.equal(await page.getByLabel('DT Plus collected (₹)').inputValue(), '30.25');
   await page.getByRole('button', {name:'Refresh shift'}).click();
-  assert.equal(await page.getByLabel('M2-N2 closing reading (L)').inputValue(), '800.5');
+  assert.equal(await page.locator('[name="closing_4"]').inputValue(), '800.5');
   await second.getByRole('button', {name:'Refresh shift'}).click();
   await second.locator('#manager-save-status').getByText('Saved entries are up to date.').waitFor();
   await second.getByRole('button', {name:'Meters & stock', exact:true}).click();
-  assert.equal(await second.getByLabel('M1-N2 closing reading (L)').inputValue(), '220');
+  assert.equal(await second.locator('[name="closing_2"]').inputValue(), '220');
 
   // Separate fields merge. Two edits to the same figure require a choice.
   await page.getByLabel('UPI collected (₹)').fill('1220');
@@ -337,7 +351,7 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await page.getByRole('button', {name:'Meters & stock', exact:true}).click();
   await page.getByRole('button', {name:'My nozzles', exact:true}).click();
   const fourthMachine = review.locator('[data-machine-nozzles]').filter({has:page.getByRole('heading', {name:'High-flow pump', exact:true})});
-  await fourthMachine.getByRole('checkbox', {name:'M2-N2 · HSD (Diesel)', exact:true}).uncheck();
+  assert.ok(!await fourthMachine.getByRole('checkbox', {name:'M2-N2 · HSD (Diesel)', exact:true}).isChecked());
   await review.getByRole('button', {name:'Save my nozzles'}).click();
   await review.waitFor({state:'hidden'});
   await page.getByLabel('M2-N2 closing reading (L)').waitFor({state:'hidden'});
@@ -348,7 +362,7 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   const one = await (await context.request.get(origin + '/api/manager/shift')).json();
   const two = await (await secondContext.request.get(origin + '/api/manager/shift')).json();
   assert.deepEqual(one.active.my_nozzle_ids, [1, 2, 3]);
-  assert.equal(two.active.my_nozzle_ids, undefined);
+  assert.deepEqual(two.active.my_nozzle_ids, [4]);
   const shiftLanguage = page.getByLabel('Language / भाषा', {exact:true});
   await shiftLanguage.selectOption('hi');
   await page.getByRole('button', {name:'मेरे नोज़ल', exact:true}).waitFor();

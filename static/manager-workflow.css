@@ -61,6 +61,12 @@
 }
 
 .manager-shift-choice {
-  grid-column: 1 / -1;
   max-width: 24rem;
 }
+
+.manager-shift-setup { max-width: 56rem; }
+.manager-setup-machines { display: grid; gap: .65rem; }
+.manager-setup-machines .auto-import-choices { max-height: none; }
+.manager-setup-cash { max-width: 24rem; display: grid; gap: .55rem; }
+.manager-shift-setup .opening-reading-actions { margin-top: 0; }
+.manager-shift-setup > .form-error:empty { display: none; }
