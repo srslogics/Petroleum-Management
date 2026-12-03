@@ -185,13 +185,19 @@ test('typography stays consistent across roles, reports, phone layouts and offli
   await audit('manager-nozzle-selection');
   await page.getByRole('button',{name:'Enter opening readings',exact:true}).click();
   await audit('manager-opening-readings');
+  await page.getByRole('button',{name:'Enter opening cash',exact:true}).click();
+  await audit('manager-opening-cash');
   await page.getByRole('button',{name:'Open shift',exact:true}).click();
   await page.getByRole('heading',{name:'Shift entries',exact:true}).waitFor();
-  await page.getByRole('button',{name:'Payments',exact:true}).click();
+  await page.getByRole('button',{name:'Save and next',exact:true}).click();
   await page.locator('.manager-optional summary').filter({hasText:'Payment references'}).click();
   await page.getByRole('button',{name:'Add entry',exact:true}).click();
   await audit('manager-closing');
-  for(const name of ['Meters & stock','Tanker delivery','Shift notes']){await page.getByRole('button',{name,exact:true}).click();await audit('manager-'+name);}
+  for (const step of ['stock', 'deliveries', 'till', 'notes', 'review']) {
+    await page.getByRole('button', {name:'Save and next', exact:true}).click();
+    await page.locator(`#close-shift[data-step="${step}"]`).waitFor();
+    await audit('manager-' + step);
+  }
   await page.getByRole('button',{name:'Owner requests',exact:true}).click();
   await page.getByRole('heading',{name:'Owner requests',exact:true}).waitFor();
   await audit('manager-requests');

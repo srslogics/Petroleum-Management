@@ -328,6 +328,25 @@ The owner can complete any missing readings in Operations.|मालिक ब�
 Check shift status|शिफ्ट की स्थिति देखें|शिफ्टची स्थिती पाहा
 Return to entries|जानकारी पर लौटें|माहितीवर परत जा
 Shift closed. You can choose the next shift.|शिफ्ट बंद हो गई। अब अगली शिफ्ट चुन सकते हैं।|शिफ्ट बंद झाली. आता पुढची शिफ्ट निवडू शकता.
+Closing readings|आखिरी मीटर रीडिंग|शेवटचे मीटर रीडिंग
+Enter the meter reading for each nozzle when you finish selling fuel.|बिक्री खत्म होने पर हर नोज़ल की मीटर रीडिंग भरें।|विक्री संपल्यावर प्रत्येक नोझलचे मीटर रीडिंग भरा.
+Enter each payment total once. You will enter cash on the till page.|हर तरह के भुगतान की रकम एक बार भरें। नकद रकम कैश बॉक्स की स्क्रीन पर भरें।|प्रत्येक प्रकारच्या पेमेंटची रक्कम एकदाच भरा. रोख रक्कम कॅश बॉक्सच्या स्क्रीनवर भरा.
+Close your till|अपना कैश बॉक्स बंद करें|तुमचा कॅश बॉक्स बंद करा
+Enter cash collected, any cash expenses, and the cash you counted.|मिले हुए नकद पैसे, नकद खर्च और गिनी हुई रकम भरें।|मिळालेले रोख पैसे, रोख खर्च आणि मोजलेली रक्कम भरा.
+Shift note|शिफ्ट का नोट|शिफ्टची नोंद
+Leave this blank if there is nothing to tell the owner.|मालिक को कुछ बताना नहीं है तो इसे खाली छोड़ें।|मालकाला काही सांगायचे नसेल तर हे रिकामे ठेवा.
+Review and finish|जाँचें और काम पूरा करें|तपासा आणि काम पूर्ण करा
+Check your entries before finishing the shift.|काम खत्म करने से पहले भरी हुई जानकारी जाँचें।|काम संपवण्याआधी भरलेली माहिती तपासा.
+Station totals|स्टेशन का कुल हिसाब|स्टेशनचा एकूण हिशोब
+Save and next|सेव करें और आगे जाएँ|जतन करा आणि पुढे जा
+Next|आगे जाएँ|पुढे जा
+Enter opening cash|शुरू के नकद पैसे भरें|सुरुवातीची रोख रक्कम भरा
+More actions|और विकल्प|आणखी पर्याय
+Opening cash and cash batches|शुरू के नकद पैसे और अलग-अलग नकद भुगतान|सुरुवातीचे रोख पैसे आणि वेगवेगळे रोख पेमेंट
+Leave this blank if you paid nothing from the till.|कैश बॉक्स से कोई खर्च नहीं किया तो खाली छोड़ें।|कॅश बॉक्समधून खर्च केला नसेल तर रिकामे ठेवा.
+Expense details (optional)|खर्च की जानकारी (ज़रूरी नहीं)|खर्चाची माहिती (ऐच्छिक)
+Count the cash|नकद पैसे गिनें|रोख पैसे मोजा
+Count all the cash in your till, including the cash you started with.|कैश बॉक्स के सारे पैसे गिनें। शुरू के पैसे भी गिनें।|कॅश बॉक्समधले सर्व पैसे मोजा. सुरुवातीचे पैसेही मोजा.
 `;
 
 const managerTranslations = new Map(managerPhrases.trim().split("\n").map(line => {
@@ -335,6 +354,7 @@ const managerTranslations = new Map(managerPhrases.trim().split("\n").map(line =
   return [en, {en, hi, mr}];
 }));
 const managerPatterns = [
+  [/^Step (\d+) of (\d+)$/, "कदम $1 / $2", "टप्पा $1 / $2"],
   [/^Shift #(\d+) is still open for the station\. You can start the next shift after this one is closed\.$/, "स्टेशन की शिफ्ट #$1 अभी चालू है। यह बंद होने के बाद अगली शिफ्ट शुरू करें।", "स्टेशनची शिफ्ट #$1 अजून चालू आहे. ती बंद झाल्यावर पुढची शिफ्ट सुरू करा."],
   [/^M(\d+) · Machine \1$/, "M$1 · मशीन $1", "M$1 · मशीन $1"],
   [/^Shift 1 · 8 am to 2 pm(.*)$/, "शिफ्ट 1 · सुबह 8 से दोपहर 2 बजे$1", "शिफ्ट 1 · सकाळी 8 ते दुपारी 2$1"],

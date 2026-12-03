@@ -40,7 +40,7 @@ test('Automation imports, recurring drafts, document review, bank matching and m
   // Feed credentials are displayed once, accept canonical gateway data, and can be revoked.
   await page.getByRole('button',{name:'+ Add feed connection',exact:true}).click();await dialog.getByLabel('Connection name').fill('Pump gateway');await dialog.getByLabel('Data type').selectOption('meters');await dialog.getByRole('button',{name:'Create connection',exact:true}).click();const endpoint=await dialog.getByLabel('Endpoint').inputValue(),token=await dialog.getByLabel('Bearer token').inputValue();assert.ok(endpoint.includes('/api/feeds/'));const pushed=await context.request.post(endpoint,{headers:{Authorization:'Bearer '+token},data:{rows:[{date:shiftDate,nozzle:'P-01',reading:120},{date:shiftDate,nozzle:'D-01',reading:220}]}});assert.equal(pushed.status(),200,await pushed.text());await dialog.getByRole('button',{name:'Done',exact:true}).click();await dialog.waitFor({state:'hidden'});
   // Managers only apply imports to an editable shift draft, never to financial ledgers.
-  await post('manager/shift',{openings:{}});const manager=await context.newPage();manager.on('pageerror',e=>errors.push(e.message));manager.setDefaultTimeout(15000);await manager.goto(origin+'/manager');await manager.getByRole('heading',{name:'Shift entries',exact:true}).waitFor();await manager.getByRole('button',{name:'Load readings or payments',exact:true}).click();const md=manager.locator('#money-dialog');await md.locator('input[type="checkbox"]').nth(0).check();await md.locator('input[type="checkbox"]').nth(1).check();await md.getByRole('button',{name:'Add selected figures to shift',exact:true}).click();await md.waitFor({state:'hidden'});assert.equal(await manager.getByLabel('P-01 closing reading (L)').inputValue(),'120.000');
+  await post('manager/shift',{openings:{}});const manager=await context.newPage();manager.on('pageerror',e=>errors.push(e.message));manager.setDefaultTimeout(15000);await manager.goto(origin+'/manager');await manager.getByRole('heading',{name:'Shift entries',exact:true}).waitFor();await manager.getByText('More actions',{exact:true}).click();await manager.getByRole('button',{name:'Load readings or payments',exact:true}).click();const md=manager.locator('#money-dialog');await md.locator('input[type="checkbox"]').nth(0).check();await md.locator('input[type="checkbox"]').nth(1).check();await md.getByRole('button',{name:'Add selected figures to shift',exact:true}).click();await md.waitFor({state:'hidden'});assert.equal(await manager.getByLabel('P-01 closing reading (L)').inputValue(),'120.000');
   // A manager can choose a photo without a configured provider, review it, then save the draft.
   const receiptPath = path.join(dir, 'receipt.png');
   await promisify(execFile)(process.env.PYTHON || 'python3', ['-c', `
@@ -51,6 +51,8 @@ with Image.new("RGB", (800, 320), "white") as receipt:
         font=ImageFont.load_default(size=44), fill="black", spacing=10)
     receipt.save(sys.argv[1])
 `, receiptPath]);
+  const managerTools = manager.locator('#manager-entry-tools');
+  if (await managerTools.getAttribute('open') === null) await managerTools.locator('summary').click();
   await manager.getByRole('button', {name:'Read a receipt or delivery slip', exact:true}).click();
   await md.getByLabel('Document type').selectOption('expense');
   const chooser = manager.waitForEvent('filechooser');
@@ -63,6 +65,8 @@ with Image.new("RGB", (800, 320), "white") as receipt:
   await md.getByRole('button', {name:'Add to shift draft', exact:true}).click();
   await md.waitFor({state:'hidden'});
   assert.match(await manager.getByLabel('Expense description', {exact:true}).inputValue(), /Paid to: Cleaner.*Receipt: RCPT-1/);
+  await manager.locator('#close-shift[data-step="expenses"]').waitFor();
+  await managerTools.locator('summary').click();
   await manager.getByRole('button', {name:'Save now', exact:true}).click();
   await manager.locator('#manager-save-status').getByText(/^Saved /).waitFor();
   const active=await (await context.request.get(origin+'/api/manager/shift')).json();assert.equal(active.active.id,2);const draft=await (await context.request.get(origin+'/api/manager/shifts/2/draft')).json();assert.equal(draft.data.entries.expenses[0].amount,'50.00');
