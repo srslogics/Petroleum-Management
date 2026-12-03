@@ -375,6 +375,9 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   assert.equal(await dayPayments.getAttribute('open'), null);
   await dayPayments.locator('summary').click();
   await dayPayments.getByRole('heading', {name:'Payments recorded', exact:true}).waitFor();
+  const reconciliation = dayPayments.getByRole('region', {name:'Cash counted at close'});
+  await reconciliation.getByText('₹300.00', {exact:true}).waitFor();
+  await reconciliation.getByText('₹0.00', {exact:true}).waitFor();
   await dayPayments.locator('summary').click();
   assert.match(await secondShiftSummary.textContent(), /Shift 3.*8 pm to 8 am/s);
   assert.equal(await secondShiftPanel.getAttribute('open'), null);
@@ -394,9 +397,6 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   const secondDaily = await (await ownerContext.request.get(origin + '/api/owner/daily-report?date=' + shiftTwo.business_date)).json();
   assert.deepEqual(secondDaily.fleet_payments, shiftTwo.fleet_payments);
   assert.equal(secondDaily.receipts, 413825);
-  const reconciliation = owner.getByRole('region', {name:'Cash counted at close'});
-  await reconciliation.getByText('₹300.00', {exact:true}).waitFor();
-  await reconciliation.getByText('₹0.00', {exact:true}).waitFor();
   const tillCsvEvent = owner.waitForEvent('download');
   await owner.getByRole('button', {name:'Export CSV'}).click();
   const tillCsv = await readFile(await (await tillCsvEvent).path(), 'utf8');
