@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import io
 import json
+import logging
 import re
 import secrets
 import sqlite3
@@ -15,6 +16,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from database import transaction, execute_many, open_db, read_snapshot
+import document_reader
 from outgoings import Ledger
 from manager_drafts import draft_route
 from shift_tills import load_tills, save_till
@@ -400,7 +402,7 @@ class Automation:
           settlements=[s for s in business['settlements'] if s['remaining']>0],outgoing=[e for e in ledger['entries'] if not e['voided_at'] and e['method']=='bank'],
           feeds=list(map(dict, feeds)),
           last_run=dict(runs[0]) if runs else None,
-          ocr_available=bool(self.env.get('OPENAI_API_KEY')),columns=IMPORT_COLUMNS)
+          columns=IMPORT_COLUMNS, **self.document_reader_state())
 
     def match_bank(self,body):
         with transaction(self.db,immediate=True):
@@ -510,12 +512,31 @@ class Automation:
             self.db.execute('INSERT INTO automation_feeds VALUES (?,?,?,?,?,1,?,?,NULL)',(ident,self.sid,kind,self.text(body.get('name',''),'connection name',100,True),hashlib.sha256(secret.encode()).hexdigest(),self.user['id'],self.now()))
         return dict(id=ident,token=secret,path='/api/feeds/'+ident)
 
+    def document_reader_state(self):
+        external = bool(self.env.get("OPENAI_API_KEY"))
+        return {"ocr_available": external or document_reader.available(), "ocr_external": external}
+
+    def read_uploaded_document(self, kind, data_url, raw, mime):
+        if self.env.get("OPENAI_API_KEY"):
+            return self.vision(kind, data_url)
+        if not document_reader.available():
+            self.fail("File reading is unavailable. Paste the document text to continue.", 503)
+        try:
+            text = document_reader.read_document(raw, mime)
+        except document_reader.DocumentReaderBusy as error:
+            self.fail(str(error), 503)
+        except document_reader.DocumentReadError as error:
+            self.fail(str(error), 422)
+        except Exception as error:
+            logging.getLogger(__name__).warning("Document reader failed (%s)", type(error).__name__)
+            self.fail("Could not read this file. Try another file or paste the document text.", 502)
+        return self.parse_document_text(text)
+
     def extract_document(self,body):
         kind=body.get('kind')
         if kind not in ('bill','delivery','expense') or self.user['role']=='manager' and kind=='bill':self.fail('Choose a permitted document type.')
         content=body.get('text','');image=body.get('file_data','')
         if image:
-            if not self.env.get('OPENAI_API_KEY'):self.fail('Photo/PDF extraction needs an OpenAI API key on the server. Paste document text instead.',503)
             if not isinstance(image,str) or not re.fullmatch(r'data:(image/(png|jpeg|webp)|application/pdf);base64,[A-Za-z0-9+/=\r\n]+',image):self.fail('Upload a PNG, JPEG, WebP or PDF file.')
             try:raw=base64.b64decode(image.split(',',1)[1],validate=True)
             except ValueError:self.fail('The document is not valid base64.')
@@ -528,7 +549,7 @@ class Automation:
                 count=self.db.execute('SELECT COUNT(*) AS n FROM automation_ocr_requests WHERE station_id=? AND user_id=? AND requested_at>=?',(self.sid,self.user['id'],cutoff)).fetchone()['n']
                 if count>=10:self.fail('Photo/PDF reading is limited to ten requests per hour per account. Use pasted text or try later.',429)
                 self.db.execute('INSERT INTO automation_ocr_requests(station_id,user_id,requested_at) VALUES (?,?,?)',(self.sid,self.user['id'],self.now()))
-            extracted=self.vision(kind,image)
+            extracted=self.read_uploaded_document(kind,image,raw,mime)
             fingerprint=hashlib.sha256(raw).hexdigest()
         else:
             content=self.text(content,'document text',30000,True)
@@ -541,7 +562,7 @@ class Automation:
             value=re.sub(r'[₹,\s]','',extracted[field])
             extracted[field]=value if re.fullmatch(r'[0-9]+(?:\.[0-9]{1,'+str(places)+r'})?',value) else ''
         extracted['fuel']=extracted['fuel'].title() if extracted['fuel'].title() in ('Petrol','Diesel') else ''
-        # Vision can outlast a Turso stream deadline. Persist through a fresh connection.
+        # File extraction can outlast a Turso stream deadline. Persist through a fresh connection.
         with closing(open_db(self.database)) if self.database else nullcontext(self.db) as db:
             with transaction(db,immediate=True):
                 duplicate=bool(db.execute('SELECT 1 FROM automation_documents WHERE station_id=? AND kind=? AND fingerprint=?',(self.sid,kind,fingerprint)).fetchone())
@@ -581,7 +602,7 @@ class Automation:
                 if not self.recent_run(last):
                     self.run(only_if_due=True)
                 return self.owner_state()
-            return dict(today=self.today.isoformat(),imports=self.imports(),ocr_available=bool(self.env.get('OPENAI_API_KEY')),columns=IMPORT_COLUMNS)
+            return dict(today=self.today.isoformat(),imports=self.imports(),columns=IMPORT_COLUMNS, **self.document_reader_state())
         if method=='GET' and route=='/automation/summary' and owner:return self.summary((query or {}).get('date',[self.today.isoformat()])[0])
         if method!='POST':self.fail('Page not found.',404)
         if route=='/automation/imports/preview':
