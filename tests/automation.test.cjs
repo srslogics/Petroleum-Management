@@ -51,6 +51,8 @@ with Image.new("RGB", (800, 320), "white") as receipt:
         font=ImageFont.load_default(size=44), fill="black", spacing=10)
     receipt.save(sys.argv[1])
 `, receiptPath]);
+  const managerTools = manager.locator('#manager-entry-tools');
+  if (await managerTools.getAttribute('open') === null) await managerTools.locator('summary').click();
   await manager.getByRole('button', {name:'Read a receipt or delivery slip', exact:true}).click();
   await md.getByLabel('Document type').selectOption('expense');
   const chooser = manager.waitForEvent('filechooser');
@@ -63,6 +65,8 @@ with Image.new("RGB", (800, 320), "white") as receipt:
   await md.getByRole('button', {name:'Add to shift draft', exact:true}).click();
   await md.waitFor({state:'hidden'});
   assert.match(await manager.getByLabel('Expense description', {exact:true}).inputValue(), /Paid to: Cleaner.*Receipt: RCPT-1/);
+  await manager.locator('#close-shift[data-step="expenses"]').waitFor();
+  await managerTools.locator('summary').click();
   await manager.getByRole('button', {name:'Save now', exact:true}).click();
   await manager.locator('#manager-save-status').getByText(/^Saved /).waitFor();
   const active=await (await context.request.get(origin+'/api/manager/shift')).json();assert.equal(active.active.id,2);const draft=await (await context.request.get(origin+'/api/manager/shifts/2/draft')).json();assert.equal(draft.data.entries.expenses[0].amount,'50.00');
