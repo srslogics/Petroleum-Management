@@ -56,6 +56,10 @@
   margin-top: .75rem;
 }
 
+.manager-machine h3, .station-machine-list {
+  overflow-wrap: anywhere;
+}
+
 .manager-shift-choice {
   grid-column: 1 / -1;
   max-width: 24rem;

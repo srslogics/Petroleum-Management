@@ -983,7 +983,7 @@ function showSettings({setup, can_edit_opening_stock: canEditStock, shift_open: 
       </div>${canEditStock ? errorbox + '<button class="primary">Save opening stock</button>' : ""}</form>
     </section>
     <section class="card card-flow full-width-card"><header class="section-head"><div><h2>Machines</h2><p>Add each machine, then choose its nozzles below.</p></div></header>
-      ${setup.machines.length ? `<ul>${setup.machines.map(machine => `<li>${safe(machine.name)}</li>`).join("")}</ul>` : ""}
+      ${setup.machines.length ? `<ul class="station-machine-list">${setup.machines.map(machine => `<li>${safe(machine.name)}</li>`).join("")}</ul>` : ""}
       <form id="machine" class="business-form"><label>Machine name<input name="name" maxlength="40" required placeholder="M3"></label>
         ${errorbox}<button class="primary">Add machine</button></form>
     </section>

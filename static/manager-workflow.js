@@ -29,7 +29,7 @@ function managerMachineSections(nozzles, render) {
       other.push(nozzle);
       continue;
     }
-    const key = name.toLowerCase();
+    const key = /^M[1-9]\d*$/i.test(name) ? name.toUpperCase() : name;
     if (!machines.has(key)) machines.set(key, {name, legacy, rows: []});
     const group = machines.get(key);
     if (nozzle.machine_name) Object.assign(group, {name, legacy: null});

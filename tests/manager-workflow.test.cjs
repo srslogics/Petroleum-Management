@@ -334,7 +334,7 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   // The picker is private to each manager and keeps shared readings available for submission.
   await page.getByRole('button', {name:'Meters & stock', exact:true}).click();
   await page.getByRole('button', {name:'My nozzles', exact:true}).click();
-  const fourthMachine = review.locator('[data-machine-nozzles]').filter({has:review.getByRole('heading', {name:'High-flow pump', exact:true})});
+  const fourthMachine = review.locator('[data-machine-nozzles]').filter({has:page.getByRole('heading', {name:'High-flow pump', exact:true})});
   await fourthMachine.getByRole('checkbox', {name:'M2-N2 · HSD (Diesel)', exact:true}).uncheck();
   await review.getByRole('button', {name:'Save my nozzles'}).click();
   await review.waitFor({state:'hidden'});
