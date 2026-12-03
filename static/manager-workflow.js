@@ -377,7 +377,8 @@ function bindShiftDraft(form, active) {
   let base = normalized(saved.data);
   let dirty = false, stopped = false, conflict = false, canMirror = true;
   let timer, inFlight;
-  let checking = false, submitted = false;
+  let checking = false, closed = false;
+  let closureMessage;
   let local;
   try { local = JSON.parse(sessionStorage.getItem(key)); } catch {}
   const message = text => { if (!stopped) status.textContent = text; };
@@ -424,7 +425,7 @@ function bindShiftDraft(form, active) {
 
   const save = async () => {
     clearTimeout(timer);
-    if (submitted) return;
+    if (closed) return;
     if (inFlight) {
       await inFlight;
       if (dirty && !stopped && !conflict) return save();
@@ -491,17 +492,22 @@ function bindShiftDraft(form, active) {
     const current = await api("/shift?mode=personal");
     if (!stopped && form.isConnected && current.active?.id !== active.id) {
       showManager(current);
-      showBusinessNotice("The previous shift has already been submitted.");
+      showBusinessNotice(closureMessage);
     }
   };
   const checkSubmission = async () => {
     if (checking || stopped || !form.isConnected) return false;
     checking = true;
     try {
-      if (!submitted) submitted = (await api("/shifts/" + active.id + "/status")).submitted;
-      if (!submitted || stopped || !form.isConnected) return false;
+      if (!closed) {
+        const shift = await api("/shifts/" + active.id + "/status");
+        closed = shift.submitted || shift.finished;
+        closureMessage = shift.submitted ? "The previous shift has already been submitted."
+          : "Your work is finished. You can choose your next shift.";
+      }
+      if (!closed || stopped || !form.isConnected) return false;
       if (dirty || conflict || readTillDraft(active)) {
-        message("The shift is closed. Check any unsaved figures before choosing the next shift.");
+        message("Check any unsaved figures before choosing the next shift.");
         document.getElementById("manager-next-after-submission").hidden = false;
       } else if (!document.querySelector("dialog[open]")) {
         await chooseNext();
