@@ -1,6 +1,13 @@
 .manager-heading { display:flex; justify-content:space-between; gap:20px; align-items:center; margin-bottom:24px; }
 .manager-heading .page-heading { margin-bottom:0; }
 .manager-till-banner { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.65rem 1rem; margin-bottom:16px; }
+#manager-till-form .till-preview, #manager-till-form .money-form-grid, .till-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+#manager-till-form .till-preview { margin: 0; }
+#till-save-status:empty, #manager-open-tills:empty { display: none; }
 .manager-draft { display:grid; gap:5px; justify-items:end; min-width:0; }
 .manager-draft #manager-save-status { font-size:var(--text-small); color:var(--muted); }
 .manager-draft .workspace-actions { gap:4px 8px; justify-content:flex-end; }

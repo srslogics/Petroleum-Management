@@ -6,13 +6,29 @@ const tillMoneyFields = [
   ["expected", "Expected cash"], ["counted", "Closing cash count"], ["cash_difference", "Difference"],
 ];
 
+const tillDraftKey = active => `tuljai-till-draft:${session.id}:${session.station_id}:${active.id}`;
+
+function readTillDraft(active) {
+  if (!active.per_till) return null;
+  try { return JSON.parse(sessionStorage.getItem(tillDraftKey(active))); } catch { return null; }
+}
+
+function clearTillDraft(active) {
+  if (!active.per_till) return;
+  try { sessionStorage.removeItem(tillDraftKey(active)); } catch {}
+}
+
 function showManagerTillStatus(active, form) {
   if (!form.isConnected) return;
   const status = document.getElementById("manager-till-status");
   const info = active.tillState;
   if (info) {
     const mine = info.mine ? (info.mine.closed_at ? "Your till is closed." : "Your till is open.") : "Open your till when you start handling cash.";
-    status.textContent = mine + " " + (info.open_count === 1 ? "1 till open for this shift." : info.open_count + " tills open for this shift.");
+    status.textContent = readTillDraft(active) ? mine + " This tab has unsaved till entries." : mine;
+    const names = info.open_managers?.join(", ");
+    document.getElementById("manager-open-tills").textContent = names
+      ? (info.open_count === 1 ? "1 till open for this shift." : info.open_count + " tills open for this shift.") + " " + names
+      : "All tills are closed.";
     updatePreview(form, active);
   }
 }
@@ -24,24 +40,27 @@ async function refreshManagerTills(active, form) {
   return info;
 }
 
-async function openManagerTill(active, sharedForm, expense = null) {
+async function openManagerTill(active, sharedForm, {expense, openingCash} = {}) {
   const info = await refreshManagerTills(active, sharedForm);
   if (expense) {
     if (!info.mine || info.mine.closed_at) throw Error("Open My till before adding a till expense.");
-    const expenses = info.mine.entries.expenses;
+    const draft = readTillDraft(active);
+    const expenses = draft?.version === info.mine.version ? draft.entries.expenses : info.mine.entries.expenses;
     if (expenses.length >= 100) throw Error("Your till already has 100 expense entries.");
     const reference = expense.reference.trim().toLowerCase();
     if (reference && expenses.some(entry => entry.reference.trim().toLowerCase() === reference)) {
       throw Error("This expense reference is already in your till.");
     }
   }
-  if (sharedForm.isConnected) showManagerTill(active, sharedForm, info.mine, expense);
+  if (sharedForm.isConnected) showManagerTill(active, sharedForm, info.mine, {expense, openingCash});
 }
 
-function showManagerTill(active, sharedForm, till, expense) {
+function showManagerTill(active, sharedForm, till, {expense, openingCash}) {
   const title = till ? "My till" : "Open your till";
   const closed = Boolean(till?.closed_at);
-  const amount = name => till?.[name] == null ? "" : till[name] / 100;
+  const local = readTillDraft(active);
+  const sameVersion = Boolean(till && local && local.version === till.version);
+  const amount = name => till?.[name] == null ? (name === "opening_cash" ? openingCash ?? "" : "") : till[name] / 100;
   const field = (key, label, required = false) => numberField(label + " (₹)", key, {
     value: amount(key), required,
   });
@@ -52,30 +71,48 @@ function showManagerTill(active, sharedForm, till, expense) {
     ${till ? `<div class="money-form-grid">${field("cash", "Cash collected")}${field("expenses", "Till expenses")}</div>
       ${field("counted", "Closing cash count")}
       <button type="button" id="manager-count-cash" class="secondary">Count cash by denomination</button>
-      <label>Expense note (optional)<textarea name="expense_note" rows="2" maxlength="250">${safe(till.expense_note)}</textarea></label>
-      <details class="business-record manager-optional"><summary>Cash batches and expense details</summary><div class="record-body">
-        ${entrySection("payments", "Cash batches", "Batch entries calculate this till’s cash collected.")}
-        ${entrySection("expenses", "Till expense entries", "Detailed entries calculate this till’s expenses.")}
-      </div></details>
-      <dl class="money-entry-details"><div><dt>Expected cash</dt><dd id="my-till-expected">—</dd></div>
+      <dl class="money-entry-details till-preview"><div><dt>Expected cash</dt><dd id="my-till-expected">—</dd></div>
         <div><dt>Difference</dt><dd id="my-till-difference">—</dd></div></dl>
       ${managerCashCounter()}` : ""}`;
+  const expenseDetails = till && !closed ? `<details class="business-record manager-optional">
+    <summary>Cash batches and expense details</summary><div class="record-body money-form">
+      <label>Expense note (optional)<textarea name="expense_note" rows="2" maxlength="250">${safe(till.expense_note)}</textarea></label>
+      ${entrySection("payments", "Cash batches", "Batch entries calculate this till’s cash collected.")}
+      ${entrySection("expenses", "Till expense entries", "Detailed entries calculate this till’s expenses.")}
+    </div></details>` : "";
   moneyDialog(title, `<form id="manager-till-form" class="money-form">
-    ${dataFields}${errorbox}
+    ${local ? `<p class="money-form-hint" id="till-draft-message">${sameVersion ? "Unsaved entries restored from this tab."
+      : "This till was updated elsewhere. Check the saved figures before using unsaved entries from this tab."}</p>` : ""}
+    ${dataFields}
+    ${local && !sameVersion && till && !closed ? '<button type="button" class="secondary" id="restore-till-draft">Load unsaved entries from this tab</button>' : ""}
+    ${local ? '<button type="button" class="text-button" id="discard-till-draft">Discard unsaved till entries</button>' : ""}
+    <p class="money-form-hint" id="till-save-status" role="status"></p>${errorbox}
     ${closed ? '<button class="secondary" value="reopen">Reopen till</button>' : till ?
-      '<button class="primary" value="close">Close till</button><button class="secondary" value="save">Save till</button>' :
+      '<div class="till-actions"><button class="secondary" value="save">Save till</button><button class="primary" value="close">Close till</button></div>' :
       '<button class="primary" value="open">Open till</button>'}
+    ${expenseDetails}
   </form>`);
   const form = bindForm("manager-till-form", async (submitted, submitter) => {
     const action = submitter?.value || (till ? "close" : "open");
     const values = fields(submitted);
+    if (action === "close" && values.counted === "") {
+      submitted.elements.counted.focus();
+      throw Error("Enter your closing cash count. Enter 0 if there is no cash in the till.");
+    }
     const response = await api(tillPath(active), {action, version: till?.version,
       opening_cash: values.opening_cash, cash: values.cash, expenses: values.expenses, counted: values.counted,
       expense_note: values.expense_note, entries: Object.fromEntries(
         Object.entries(collectEntries(submitted)).filter(([category]) => category !== "deliveries"))});
+    if (action !== "reopen") clearTillDraft(active);
     active.tillState = response;
     showManagerTillStatus(active, sharedForm);
     if (submitted.isConnected) submitted.closest("dialog").close();
+  });
+  if (local) listen("discard-till-draft", () => {
+    if (!window.confirm("Discard the unsaved till entries in this tab? The saved till figures will still be available.")) return;
+    clearTillDraft(active);
+    showManagerTillStatus(active, sharedForm);
+    showManagerTill(active, sharedForm, till, {openingCash});
   });
   if (till && !closed) {
     const preview = () => {
@@ -88,14 +125,41 @@ function showManagerTill(active, sharedForm, till, expense) {
       document.getElementById("my-till-difference").textContent = expected === null || counted === null ? "—" : money(counted - expected);
     };
     bindManagerEntries(form, active, {paymentMethods: ["cash"], preview});
-    const entries = Object.fromEntries(Object.entries(till.entries).map(([category, rows]) =>
+    const onlineEntries = Object.fromEntries(Object.entries(till.entries).map(([category, rows]) =>
       [category, rows.map(entry => ({...entry, amount: entry.amount / 100}))]));
+    const restore = (values, entries) => {
+      for (const [name, value] of Object.entries(values)) if (form.elements[name]) form.elements[name].value = value;
+      for (const category of ["payments", "expenses"]) form.resetEntryTotals(category);
+      restoreEntries(form, entries, ["cash"]);
+      form.syncEntries();
+    };
+    const saveLocally = () => {
+      const status = document.getElementById("till-save-status");
+      try {
+        const data = {version: till.version, values: fields(form), entries: collectEntries(form)};
+        sessionStorage.setItem(tillDraftKey(active), JSON.stringify(data));
+        status.textContent = "Unsaved changes in this tab. Tap Save till to keep them online.";
+        showManagerTillStatus(active, sharedForm);
+      } catch {
+        status.textContent = "Keep this page open until you can save your till online.";
+      }
+    };
+    const entries = sameVersion ? local.entries : onlineEntries;
     if (expense) {
       entries.expenses.push({amount: expense.amount, party: expense.payee, reference: expense.reference, note: expense.note});
       form.querySelector("details").open = true;
     }
-    restoreEntries(form, entries, ["cash"]);
-    form.syncEntries();
+    restore(sameVersion ? local.values : {}, entries);
+    if (expense) saveLocally();
+    if (local && !sameVersion) listen("restore-till-draft", event => {
+      restore(local.values, local.entries);
+      if (local.entries.payments.length || local.entries.expenses.length) form.querySelector("details").open = true;
+      event.currentTarget.hidden = true;
+      document.getElementById("till-draft-message").hidden = true;
+      saveLocally();
+    });
+    form.addEventListener("input", saveLocally);
+    form.addEventListener("change", saveLocally);
     form.addEventListener("invalid", event => {
       const details = event.target.closest("details");
       if (details) details.open = true;

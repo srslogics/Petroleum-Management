@@ -79,6 +79,9 @@ function currentShiftCard(active) {
         <dt><strong>${safe(item.code)}</strong> ${fuelTag(item.fuel)}</dt><dd>${volume(item.opening)}</dd>
       </div>`).join('')}</dl>
     </div>
+    ${active.till_status?.length ? `<div><h3>Manager tills</h3>
+      <dl class="key-values">${active.till_status.map(till => `<div><dt>${safe(till.manager)}</dt>
+        <dd>${moneyBadge(till.closed ? "Closed" : "Open", till.closed ? "neutral" : "positive")}</dd></div>`).join("")}</dl></div>` : ""}
     <button id="record-shift-meters" type="button" class="secondary">Enter closing meter readings</button>`
       : '<p class="inline-empty">No shift is currently open.</p>'}
   </section>`;

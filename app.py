@@ -1197,9 +1197,12 @@ def business_state(db, sid, *, in_write=False, results=None):
 
 
 def operations_state(db, sid):
-    shifts, tanks, corrections, fuels, petrol, diesel = read_snapshot(db, [
+    shifts, tills, tanks, corrections, fuels, petrol, diesel = read_snapshot(db, [
         ("""SELECT s.*, u.name AS opener FROM shifts s JOIN users u ON u.id = s.opened_by
             WHERE s.station_id = ? AND s.submitted_at IS NULL""", (sid,)),
+        ("""SELECT u.name AS manager, t.closed_at FROM shift_tills t
+            JOIN shifts s ON s.id = t.shift_id JOIN users u ON u.id = t.manager_id
+            WHERE s.station_id = ? AND s.submitted_at IS NULL ORDER BY t.manager_id""", (sid,)),
         ("SELECT * FROM tanks WHERE station_id = ?", (sid,)),
         ("SELECT * FROM corrections WHERE station_id = ? ORDER BY id DESC", (sid,)),
         ("SELECT fuel, opening_stock FROM fuels WHERE station_id = ?", (sid,)),
@@ -1208,7 +1211,10 @@ def operations_state(db, sid):
     opening = {row["fuel"]: row["opening_stock"] for row in fuels}
     stock = {fuel: opening.get(fuel, 0) + rows[0]["delivery"] - rows[0]["sold"]
              for fuel, rows in zip(FUELS, (petrol, diesel))}
-    return {"active": active_shift_summary(shifts[0]) if shifts else None,
+    active = active_shift_summary(shifts[0]) if shifts else None
+    if active and active.get("per_till"):
+        active["till_status"] = [{"manager": till["manager"], "closed": till["closed_at"] is not None} for till in tills]
+    return {"active": active,
             "tanks": {row["fuel"]: dict(row) for row in tanks}, "stock": stock,
             "corrections": list(map(dict, corrections))}
 
@@ -1523,7 +1529,7 @@ class Request:
             fail("Sign in to continue.", 401)
         data = None
         if method == "POST":
-            closing_shift = ((role == "manager" and re.fullmatch(r"/shifts/[0-9]{1,18}/(submit|draft)", route))
+            closing_shift = ((role == "manager" and re.fullmatch(r"/shifts/[0-9]{1,18}/(submit|draft|tills)", route))
                              or (role == "owner" and re.fullmatch(r"/shifts/[0-9]{1,18}/(revise|submit)", route)))
             limit = 6 * 1024 * 1024 if route == "/automation/documents" else SHIFT_BODY_LIMIT if closing_shift or route.startswith("/automation/imports") else JSON_BODY_LIMIT
             data = self.payload(limit)
