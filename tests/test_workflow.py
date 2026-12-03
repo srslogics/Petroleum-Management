@@ -534,6 +534,70 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(other.request(start)[1]["active"]["my_till_opening_cash"], 6000)
         self.assertEqual(self.expect(200, start)["active"]["my_nozzle_ids"], [1])
 
+    def test_managers_start_the_next_shift_before_other_managers_or_owner_finish(self):
+        self.login()
+        root = "/api/manager/shift"
+        first = self.expect(200, root, {"independent": True, "nozzle_ids": [1],
+                                        "openings": {"1": 100}, "opening_cash": 25})
+        credentials = {"identifier": "9000000003", "password": "AnotherManagerPass!"}
+        self.expect(200, "/api/owner/managers", {"name": "Ravi Kumar", "phone": credentials["identifier"],
+                                                "password": credentials["password"]})
+        other = Browser(self.browser.application)
+        self.assertEqual(other.request("/api/manager/login", credentials)[0], 200)
+        other_values = {"independent": True, "opening_cash": 10, "nozzle_ids": [1], "openings": {"1": 100}}
+        self.assertEqual(other.request(root, other_values)[0], 409)
+        status, second = other.request(root, other_values | {"nozzle_ids": [2], "openings": {"2": 200}})
+        self.assertEqual(status, 200, second)
+        settings = self.expect(200, "/api/owner/settings")["setup"]["nozzles"]
+        self.assertEqual([(n["opening"], n["opening_locked"]) for n in settings], [(100000, True), (200000, True)])
+        self.expect(409, "/api/owner/settings", {"nozzle_openings": {"2": "202"}})
+        first_path = f"/api/manager/shifts/{first['id']}"
+        self.assertEqual(other.request(first_path + "/draft")[0], 404)
+        self.expect(409, root, {"independent": True, "nozzle_ids": [1], "opening_cash": 25})
+        self.expect(200, first_path + "/draft", {"version": 0, "data": {
+            "values": {"closing_1": "105", "upi": "20"}, "entries": {},
+        }})
+        till = self.expect(200, first_path + "/tills")
+        self.expect(200, first_path + "/tills", {"action": "close", "version": till["mine"]["version"],
+                                                "opening_cash": 25, "counted": 25})
+        self.assertTrue(self.expect(200, first_path + "/finish-work", {"action": "finish", "draft_version": 1})["closed"])
+        self.assertIsNone(self.expect(200, root + "?mode=personal")["active"])
+        self.assertEqual(other.request(root + "?mode=personal")[1]["active"]["id"], second["id"])
+        following = self.expect(200, root, {"independent": True, "opening_cash": 0, "nozzle_ids": [1], "shift_slot": 2})
+        self.assertEqual([(n["id"], n["opening"]) for n in following["nozzles"]], [(1, 105000)])
+        owner_path = f"/api/owner/shifts/{first['id']}"
+        pending = self.expect(200, "/api/owner/business/operations")["pending_shifts"]
+        self.assertEqual([shift["id"] for shift in pending], [first["id"], second["id"], following["id"]])
+        self.assertTrue(pending[0]["till_status"][0]["finished"])
+        self.expect(200, "/api/owner/shift-credit", {"action": "record", "shift_id": first["id"],
+                    "party": "Credit customer", "reference": "FIRST-SHIFT", "amount": 15})
+        meters = self.expect(200, owner_path + "/meters")
+        report = self.expect(200, owner_path + "/close-from-draft", {
+            "draft_version": meters["version"], "till_revision": meters["till_revision"],
+        })
+        self.assertEqual(report["nozzles"][0]["litres"], 5000)
+        self.assertEqual(report["collections"]["upi"], 2000)
+        self.assertEqual(report["collections"]["credit"], 1500)
+        self.assertEqual(self.expect(200, root + "?mode=personal")["active"]["id"], following["id"])
+
+    def test_previous_shared_shift_handoff_survives_upgrade(self):
+        self.login()
+        root = "/api/manager/shift"
+        shift = self.expect(200, root, {"opening_cash": 0, "allow_pending_openings": True,
+                                        "nozzle_ids": [1], "openings": {"1": 100}})
+        path = f"/api/manager/shifts/{shift['id']}"
+        self.expect(200, path + "/draft", {"version": 0, "data": {
+            "values": {"closing_1": "105"}, "entries": {},
+        }})
+        till = self.expect(200, path + "/tills")
+        self.expect(200, path + "/tills", {"action": "close", "version": till["mine"]["version"],
+                                          "opening_cash": 0, "counted": 0})
+        self.assertFalse(self.expect(200, path + "/finish-work", {"action": "finish", "draft_version": 1})["closed"])
+        self.browser.application = validator(create_app(self.database, env={}))
+        self.assertIsNone(self.expect(200, root + "?mode=personal")["active"])
+        following = self.expect(200, root, {"independent": True, "opening_cash": 0, "nozzle_ids": [1]})
+        self.assertEqual(following["nozzles"][0]["opening"], 105000)
+
     def test_finish_work_closes_a_complete_station_shift(self):
         self.login()
         root = "/api/manager/shift"

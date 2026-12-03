@@ -380,7 +380,7 @@ async function showHome() {
       showOwner(state);
     });
   }
-  const state = await api("/shift");
+  const state = await api("/shift?mode=personal");
   session = state.session;
   showManager(state);
 }
@@ -390,10 +390,6 @@ function showManager(state, {
   selectedNozzles = state.active?.my_nozzle_ids || [], startStep = 1,
 } = {}) {
   const active = state.active;
-  if (active?.my_work_finished) {
-    showManagerShiftWaiting(active, selectedSlot);
-    return;
-  }
   const hasTill = active?.my_till_opening_cash !== undefined;
   if (active && (!active.per_till || (active.my_nozzle_ids !== undefined && hasTill))) {
     showManagerEntry(active);
@@ -423,7 +419,6 @@ function showManager(state, {
         ${active ? '<p>The station shift is already open. Choose your nozzles to join.</p>' : ""}
         <div class="opening-reading-actions">
           <button id="setup-to-nozzles" type="button" class="primary">Choose nozzles</button>
-          ${active ? "" : '<button id="join-open-shift" type="button" class="secondary">Find open shift</button>'}
         </div>
       </section>
       <section class="card card-flow" data-setup-step="2" hidden>
@@ -433,8 +428,8 @@ function showManager(state, {
           ${rows.some(nozzle => selectedNozzles.includes(nozzle.id)) ? "open" : ""}>
           <summary>${legacy ? `M${legacy} · Machine ${legacy}` : name ? `<span translate="no">${safe(name)}</span>` : "Other nozzles"}</summary>
           <div class="record-body auto-import-choices">${rows.map(nozzle => `<label>
-            <input type="checkbox" name="nozzle" value="${nozzle.id}" ${selectedNozzles.includes(nozzle.id) ? "checked" : ""}>
-            <span><span translate="no">${safe(nozzle.code)}</span> · ${managerFuelName(nozzle.fuel)}</span>
+            <input type="checkbox" name="nozzle" value="${nozzle.id}" ${nozzle.in_use ? "disabled" : selectedNozzles.includes(nozzle.id) ? "checked" : ""}>
+            <span><span translate="no">${safe(nozzle.code)}</span> · ${managerFuelName(nozzle.fuel)}${nozzle.in_use ? ' <small>In use</small>' : ""}</span>
           </label>`).join("")}</div>
         </details>`).join("") || '<p>Ask the owner to add nozzles in Station settings.</p>'}</div>
         <div class="opening-reading-actions">
@@ -455,7 +450,6 @@ function showManager(state, {
           })}
         </div>`)}</div>
         <div class="opening-reading-actions">
-          ${!active && editable.length ? '<button id="save-setup-readings" class="secondary" type="submit" value="save-readings">Save readings</button>' : ""}
           <button id="refresh-opening-readings" class="text-button" type="button">Refresh readings</button>
         </div>
         <div class="opening-reading-actions">
@@ -494,8 +488,6 @@ function showManager(state, {
     for (const group of form.querySelectorAll("[data-machine-nozzles]")) {
       group.hidden = !group.querySelector("[data-setup-nozzle]:not([hidden])");
     }
-    const save = document.getElementById("save-setup-readings");
-    if (save) save.hidden = !editable.some(nozzle => selected.has(nozzle.id));
     document.getElementById("setup-to-readings").disabled = !selected.size;
     if (focus) form.querySelector(`[data-setup-step="${step}"] h2`).focus();
   };
@@ -507,7 +499,7 @@ function showManager(state, {
       return value !== "" && value !== openingValue(nozzle) ? [[nozzle.id, {reading: value, previous: nozzle.opening}]] : [];
     }));
   };
-  const refreshSetup = (current, saved = {}) => {
+  const refreshSetup = current => {
     if (!form.isConnected) return;
     const sameShift = current.active ? active?.id === current.active.id : !active && (current.last?.id ?? null) === afterShift;
     const currentNozzles = current.active?.nozzles ?? current.setup.nozzles;
@@ -517,11 +509,11 @@ function showManager(state, {
       const local = changes();
       for (const nozzle of currentNozzles) {
         const value = local[nozzle.id]?.reading;
-        if (value !== undefined && value !== saved[nozzle.id]?.reading &&
+        if (value !== undefined &&
             (nozzle.opening === null || (!current.active && nozzle.opening_source === "manager"))) pending[nozzle.id] = value;
       }
     }
-    const selectedNozzles = currentNozzles.filter(nozzle => selected.has(nozzle.id)).map(nozzle => nozzle.id);
+    const selectedNozzles = currentNozzles.filter(nozzle => !nozzle.in_use && selected.has(nozzle.id)).map(nozzle => nozzle.id);
     showManager(current, {
       openingCash: form.elements.opening_cash.value, unsaved: pending, selectedNozzles,
       selectedSlot: Number(form.elements.shift_slot.value),
@@ -538,43 +530,30 @@ function showManager(state, {
   listen("setup-to-readings", () => redrawStep(3));
   listen("setup-back-to-nozzles", () => redrawStep(2));
   listen("setup-back-to-readings", () => redrawStep(3));
-  const readingsValid = (required) => {
+  const readingsValid = () => {
     const selected = selection();
     for (const nozzle of editable.filter(nozzle => selected.has(nozzle.id))) {
       const input = form.elements["opening_" + nozzle.id];
-      input.required = required && nozzle.opening === null;
+      input.required = nozzle.opening === null;
       if (!input.validity.valid && step !== 3) redrawStep(3);
       if (!input.reportValidity()) return false;
     }
     return true;
   };
   listen("setup-to-cash", () => {
-    if (readingsValid(true)) redrawStep(4);
-  });
-  if (!active) listen("join-open-shift", async () => {
-    const current = await api("/shift");
-    if (!current.active) throw Error("There is no open shift yet. Choose your shift to start.");
-    refreshSetup(current);
+    if (readingsValid()) redrawStep(4);
   });
   listen("refresh-opening-readings", async () => {
     if (form.getAttribute("aria-busy") === "true") return;
-    refreshSetup(await api("/shift"));
+    refreshSetup(await api("/shift?mode=personal"));
     showBusinessNotice("Latest opening readings loaded.");
   });
-  bindForm("open-shift", async (form, button) => {
-    const saveOnly = button.value === "save-readings";
-    if (step !== (saveOnly ? 3 : 4) || !selection().size || !readingsValid(!saveOnly)) return;
+  bindForm("open-shift", async form => {
+    if (step !== 4 || !selection().size || !readingsValid()) return;
     const selected = selection();
-    if (!saveOnly && !form.elements.opening_cash.reportValidity()) return;
+    if (!form.elements.opening_cash.reportValidity()) return;
     const opening_changes = changes();
     try {
-      if (saveOnly) {
-        if (!Object.keys(opening_changes).length) throw Error("Enter a nozzle reading to save.");
-        const current = await api("/shift/opening-readings", {after_shift: afterShift, opening_changes});
-        refreshSetup(current, opening_changes);
-        showBusinessNotice("Readings saved for everyone on this shift.");
-        return;
-      }
       const values = {
         nozzle_ids: [...selected],
         opening_cash: form.elements.opening_cash.value,
@@ -582,14 +561,14 @@ function showManager(state, {
       const shift = active
         ? await api("/shifts/" + active.id + "/join", {...values, readings: Object.fromEntries(
           Object.entries(opening_changes).map(([id, change]) => [id, change.reading]))})
-        : await api("/shift", {...values, after_shift: afterShift, opening_changes, allow_pending_openings: true,
+        : await api("/shift", {...values, independent: true, after_shift: afterShift, opening_changes, allow_pending_openings: true,
           shift_slot: Number(form.elements.shift_slot.value)});
       if (!form.isConnected) return;
       lastSubmission = undefined;
       showManagerEntry(shift);
     } catch (error) {
       if (error.status === 409) {
-        const current = await api("/shift");
+        const current = await api("/shift?mode=personal");
         if (current.active?.id !== active?.id || (current.last?.id ?? null) !== afterShift) {
           refreshSetup(current);
           showBusinessNotice("The station shift changed. Check the shift before continuing.");
@@ -599,45 +578,6 @@ function showManager(state, {
       throw error;
     }
   });
-}
-
-function showManagerShiftWaiting(active, selectedSlot = active.shift_slot % 3 + 1) {
-  shell(`${heading("Station operations", "Choose your shift")}
-    <section class="card card-flow manager-shift-setup">
-      <h2>Your work is finished</h2>
-      <p>Shift #${active.id} is still open for the station. You can start the next shift after this one is closed.</p>
-      <p>The owner can complete any missing readings in Operations.</p>
-      <label class="manager-shift-choice">Shift<select id="manager-next-shift" aria-label="Choose your shift">
-        ${shiftWindows.map((_, index) => `<option value="${index + 1}" ${selectedSlot === index + 1 ? "selected" : ""}>${managerShiftLabel(index + 1)}</option>`).join("")}
-      </select></label>
-      <div class="opening-reading-actions">
-        <button id="manager-check-finished-shift" class="primary" type="button">Check shift status</button>
-        <button id="manager-return-to-entries" class="secondary" type="button">Return to entries</button>
-      </div>
-    </section>`);
-  const status = document.getElementById("manager-check-finished-shift");
-  const picker = document.getElementById("manager-next-shift");
-  const refresh = async () => {
-    const state = await api("/shift");
-    if (status.isConnected && (state.active?.id !== active.id || !state.active.my_work_finished)) {
-      showManager(state, {selectedSlot: Number(picker.value)});
-    }
-  };
-  listen(status.id, refresh);
-  listen("manager-return-to-entries", async () => {
-    await api("/shifts/" + active.id + "/finish-work", {action: "resume"});
-    await showHome();
-  });
-  const check = async () => {
-    if (!status.isConnected) return;
-    try {
-      await refresh();
-    } catch {
-      // The manual status check remains available during a lost connection.
-    }
-    if (status.isConnected) setTimeout(check, 15000);
-  };
-  setTimeout(check, 15000);
 }
 
 function showClosing(active, original = null, source = "home") {

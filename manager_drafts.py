@@ -1,6 +1,7 @@
 """Incomplete manager entries, saved independently of locked shift reports."""
 import json
 from contextlib import nullcontext
+from decimal import Decimal, InvalidOperation
 import re
 from database import transaction
 
@@ -36,6 +37,14 @@ def draft_route(db, user, method, route, body, *, fail, note, now, in_transactio
             fail('Shift not found.', 404)
         if shift['submitted_at']:
             fail('This shift is already submitted. Its draft cannot be changed.', 409)
+        opening = json.loads(shift['opening_json'])
+        if opening.get("independent") and opening["manager_id"] != user["id"]:
+            fail("Shift not found.", 404)
+        if method == "POST" and db.execute("""SELECT 1 FROM manager_shift_finishes f
+                WHERE f.shift_id = ? AND f.manager_id = ?
+                  AND (? OR EXISTS (SELECT 1 FROM manager_meter_handoffs h WHERE h.shift_id = f.shift_id))""",
+                (shift_id, user["id"], bool(opening.get("independent")))).fetchone():
+            fail("This shift has been handed over for reconciliation.", 409)
         saved = db.execute(*draft_query(sid, shift_id)).fetchone()
         if method == 'GET':
             return unpack_draft(saved)
@@ -50,7 +59,6 @@ def draft_route(db, user, method, route, body, *, fail, note, now, in_transactio
         if not isinstance(data, dict) or set(data) != {'values', 'entries'}:
             fail('Enter valid draft entries.')
         values, entries = data['values'], data['entries']
-        opening = json.loads(shift['opening_json'])
         per_till = opening.get('per_till')
         names = {'upi', 'card', 'hp_pay', 'dt_plus', 'shift_note', 'delivery_Petrol', 'delivery_Diesel', 'physical_Petrol', 'physical_Diesel'}
         cash_names = {'cash', 'expenses', 'counted', 'expense_note'}
@@ -63,6 +71,14 @@ def draft_route(db, user, method, route, body, *, fail, note, now, in_transactio
         if not isinstance(values, dict) or set(values) - names:
             fail('Unrecognised draft field.')
         clean_values = {key: note(value, key, 1000 if key == 'shift_note' else 250 if key == 'expense_note' else 40) for key, value in values.items()}
+        for meter in db.execute("SELECT nozzle_id, reading FROM manager_meter_handoffs WHERE shift_id = ?", (shift_id,)):
+            key = f"closing_{meter['nozzle_id']}"
+            try:
+                matches = Decimal(clean_values.get(key, "")) == Decimal(meter["reading"]).scaleb(-3)
+            except InvalidOperation:
+                matches = False
+            if not matches:
+                fail("A finished nozzle reading is locked for the next shift.", 409)
         for nozzle in opening['nozzles']:
             if nozzle['opening'] is None and clean_values.get('closing_' + str(nozzle['id'])):
                 fail(f"Add the opening reading for {nozzle['code']} first.")

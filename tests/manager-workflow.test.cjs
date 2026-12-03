@@ -228,8 +228,13 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await second.getByLabel('Password', {exact:true}).fill(secondCredentials.password);
   await second.getByRole('button', {name:'Sign in', exact:true}).click();
   await second.getByRole('heading', {name:'Open a shift', exact:true}).waitFor();
-  await second.getByRole('button', {name:'Find open shift', exact:true}).click();
-  await second.getByText('There is no open shift yet.', {exact:false}).waitFor();
+  // Keep exercising a shared shift created by the previous app.
+  const oldShift = await context.request.post(origin + '/api/manager/shift', {
+    data:{opening_cash:100, allow_pending_openings:true, shift_slot:3},
+  });
+  assert.equal(oldShift.status(), 200, await oldShift.text());
+  await page.reload();
+  await page.getByRole('heading', {name:'Choose your shift', exact:true}).waitFor();
 
   await page.getByRole('button', {name:'Choose nozzles', exact:true}).click();
   await page.getByRole('heading', {name:'Choose your machines and nozzles', exact:true}).waitFor();
@@ -248,8 +253,8 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await page.getByRole('button', {name:'Enter opening readings', exact:true}).click();
   assert.equal(await page.locator('[name="opening_3"]').inputValue(), '700.25');
   await page.getByRole('button', {name:'Enter opening cash', exact:true}).click();
-  await page.getByLabel('Opening cash in your till (₹)', {exact:true}).fill('100');
-  await page.getByRole('button', {name:'Open shift', exact:true}).click();
+  assert.equal(await page.getByLabel('Opening cash in your till (₹)', {exact:true}).inputValue(), '100');
+  await page.getByRole('button', {name:'Join open shift', exact:true}).click();
   await page.getByRole('heading', {name:'Shift entries', exact:true}).waitFor();
   await page.getByText(/^Shift 3 · 8 pm to 8 am/).waitFor();
   const startedShift = await (await context.request.get(origin + '/api/manager/shift')).json();
@@ -260,7 +265,11 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   assert.equal(await page.evaluate(() => Object.keys(sessionStorage).filter(k => k.startsWith('tuljai-draft:') && k.endsWith(':1')).length), 0);
 
   const secondTill = second.locator('#money-dialog');
-  await second.getByRole('button', {name:'Find open shift', exact:true}).click();
+  const oldTill = await secondContext.request.post(origin + '/api/manager/shifts/2/tills', {
+    data:{action:'open', opening_cash:200},
+  });
+  assert.equal(oldTill.status(), 200, await oldTill.text());
+  await second.reload();
   await second.getByText('The station shift is already open.', {exact:false}).waitFor();
   assert.equal(await second.getByLabel('Choose your shift', {exact:true}).inputValue(), '3');
   await second.getByRole('button', {name:'Choose nozzles', exact:true}).click();
@@ -277,7 +286,7 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   assert.equal(await second.locator('[name="opening_4"]').inputValue(), '800.5');
   await language.selectOption('en');
   await second.getByRole('button', {name:'Enter opening cash', exact:true}).click();
-  await second.getByLabel('Opening cash in your till (₹)', {exact:true}).fill('200');
+  assert.equal(await second.getByLabel('Opening cash in your till (₹)', {exact:true}).inputValue(), '200');
   await second.getByRole('button', {name:'Join open shift', exact:true}).click();
   await second.getByRole('heading', {name:'Shift entries', exact:true}).waitFor();
   await managerPage(second, 'till');
@@ -423,9 +432,9 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   assert.equal(await review.getByRole('rowheader', {name:'M2-N2', exact:true}).count(), 0);
   await review.getByRole('button', {name:'Finish my work'}).click();
   await page.getByRole('heading', {name:'Choose your shift', exact:true}).waitFor();
-  await page.getByRole('heading', {name:'Your work is finished', exact:true}).waitFor();
+  await page.getByRole('heading', {name:'Open a shift', exact:true}).waitFor();
   await page.reload();
-  await page.getByRole('heading', {name:'Your work is finished', exact:true}).waitFor();
+  await page.getByRole('heading', {name:'Open a shift', exact:true}).waitFor();
   await page.getByLabel('Choose your shift', {exact:true}).selectOption('2');
   assert.equal((await (await context.request.get(origin + '/api/manager/shift')).json()).active.id, 2);
   await openShift.getByRole('button', {name:'Review and close shift'}).click();
@@ -441,7 +450,6 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await openShift.getByRole('button', {name:'Review and close shift'}).click();
   await closingReview.getByRole('button', {name:'Close station shift', exact:true}).click();
   await owner.getByText('Station shift closed. It is now in the Daily report.').waitFor();
-  await page.getByRole('button', {name:'Check shift status', exact:true}).click();
   await page.getByRole('heading', {name:'Open a shift', exact:true}).waitFor();
   assert.equal(await page.getByLabel('Choose your shift', {exact:true}).inputValue(), '2');
   await owner.getByRole('button', {name:'Daily report', exact:true}).click();
@@ -506,6 +514,43 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await owner.getByText('Correction by Rohan Deshmukh', {exact:true}).click();
   await owner.getByRole('row', {name:/Asha Patil.*closing cash count.*545.*550/}).waitFor();
   await owner.getByRole('row', {name:/HP Pay collections.*170.*180/}).waitFor();
+
+  async function openPersonalShift(tab, machine, nozzle, slot) {
+    await tab.getByLabel('Choose your shift', {exact:true}).selectOption(slot);
+    await tab.getByRole('button', {name:'Choose nozzles', exact:true}).click();
+    await tab.locator('[data-setup-step="2"]').getByText(machine, {exact:true}).click();
+    await tab.getByRole('checkbox', {name:nozzle, exact:true}).check();
+    await tab.getByRole('button', {name:'Enter opening readings', exact:true}).click();
+    await tab.getByRole('button', {name:'Enter opening cash', exact:true}).click();
+    await tab.getByRole('button', {name:'Open shift', exact:true}).click();
+    await tab.getByRole('heading', {name:'Shift entries', exact:true}).waitFor();
+  }
+
+  await second.reload();
+  await second.getByRole('heading', {name:'Choose your shift', exact:true}).waitFor();
+  await openPersonalShift(page, 'M1 · Machine 1', 'M1-N1 · MS (Petrol)', '1');
+  await openPersonalShift(second, 'High-flow pump', 'M2-N2 · HSD (Diesel)', '1');
+  await page.getByLabel('M1-N1 closing reading (L)').fill('125');
+  await managerPage(page, 'till');
+  await page.getByRole('button', {name:'My till', exact:true}).click();
+  await review.getByRole('button', {name:'Next', exact:true}).click();
+  await review.getByRole('button', {name:'Next', exact:true}).click();
+  await review.getByLabel('Closing cash count (₹)', {exact:true}).fill('0');
+  await review.getByRole('button', {name:'Close till', exact:true}).click();
+  await review.waitFor({state:'hidden'});
+  await managerPage(page, 'review');
+  await page.getByRole('button', {name:'Review my work', exact:true}).click();
+  await review.getByRole('button', {name:'Finish my work', exact:true}).click();
+  await page.getByRole('heading', {name:'Choose your shift', exact:true}).waitFor();
+  await openPersonalShift(page, 'M1 · Machine 1', 'M1-N1 · MS (Petrol)', '2');
+  await page.getByText('Opening 125 L', {exact:false}).waitFor();
+  await second.getByRole('heading', {name:'Shift entries', exact:true}).waitFor();
+  await owner.getByRole('button', {name:'Operations', exact:true}).click();
+  const reconciliationCard = owner.getByRole('region', {name:'Ready to reconcile'});
+  await reconciliationCard.getByText('Asha Patil', {exact:true}).waitFor();
+  await reconciliationCard.getByRole('button', {name:'Reconcile shift', exact:true}).click();
+  await owner.getByRole('button', {name:'Close station shift', exact:true}).click();
+  await owner.getByText('Station shift closed. It is now in the Daily report.').waitFor();
   assert.deepEqual(ownerErrors, []);
   assert.deepEqual(errors, []);
 });

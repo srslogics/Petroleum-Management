@@ -247,9 +247,11 @@ test('owner controls work through desktop and mobile screens', async t => {
     const snapshot = await response.json();
     const openedAt = new Date(Date.now() - 96.6 * 60 * 60 * 1000).toISOString();
     const businessDate = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata'}).format(new Date(openedAt));
-    await route.fulfill({response, json:{...snapshot, active:{
+    const active = {
       ...snapshot.active, opened_at:openedAt, business_date:businessDate, hours:96.6, overdue:true,
-    }}});
+    };
+    const pending_shifts = snapshot.pending_shifts.map(shift => shift.id === active.id ? active : shift);
+    await route.fulfill({response, json:{...snapshot, active, pending_shifts}});
   }, {times:1});
   await page.getByRole('button',{name:'View operations',exact:true}).click();
   const currentShift = page.getByRole('region',{name:'Current open shift'});
