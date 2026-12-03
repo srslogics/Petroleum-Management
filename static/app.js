@@ -390,6 +390,10 @@ function showManager(state, {
   selectedNozzles = state.active?.my_nozzle_ids || [], startStep = 1,
 } = {}) {
   const active = state.active;
+  if (active?.my_work_finished) {
+    showManagerShiftWaiting(active, selectedSlot);
+    return;
+  }
   const hasTill = active?.my_till_opening_cash !== undefined;
   if (active && (!active.per_till || (active.my_nozzle_ids !== undefined && hasTill))) {
     showManagerEntry(active);
@@ -580,6 +584,45 @@ function showManager(state, {
       throw error;
     }
   });
+}
+
+function showManagerShiftWaiting(active, selectedSlot = active.shift_slot % 3 + 1) {
+  shell(`${heading("Station operations", "Choose your shift")}
+    <section class="card card-flow manager-shift-setup">
+      <h2>Your work is finished</h2>
+      <p>Shift #${active.id} is still open for the station. You can start the next shift after this one is closed.</p>
+      <p>The owner can complete any missing readings in Operations.</p>
+      <label class="manager-shift-choice">Shift<select id="manager-next-shift" aria-label="Choose your shift">
+        ${shiftWindows.map((_, index) => `<option value="${index + 1}" ${selectedSlot === index + 1 ? "selected" : ""}>${managerShiftLabel(index + 1)}</option>`).join("")}
+      </select></label>
+      <div class="opening-reading-actions">
+        <button id="manager-check-finished-shift" class="primary" type="button">Check shift status</button>
+        <button id="manager-return-to-entries" class="secondary" type="button">Return to entries</button>
+      </div>
+    </section>`);
+  const status = document.getElementById("manager-check-finished-shift");
+  const picker = document.getElementById("manager-next-shift");
+  const refresh = async () => {
+    const state = await api("/shift");
+    if (status.isConnected && (state.active?.id !== active.id || !state.active.my_work_finished)) {
+      showManager(state, {selectedSlot: Number(picker.value)});
+    }
+  };
+  listen(status.id, refresh);
+  listen("manager-return-to-entries", async () => {
+    await api("/shifts/" + active.id + "/finish-work", {action: "resume"});
+    await showHome();
+  });
+  const check = async () => {
+    if (!status.isConnected) return;
+    try {
+      await refresh();
+    } catch {
+      // The manual status check remains available during a lost connection.
+    }
+    if (status.isConnected) setTimeout(check, 15000);
+  };
+  setTimeout(check, 15000);
 }
 
 function showClosing(active, original = null, source = "home") {

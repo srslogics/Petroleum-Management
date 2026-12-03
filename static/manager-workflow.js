@@ -472,8 +472,11 @@ async function reviewManagerWork(form, active, draft) {
   bindForm("manager-finish-work", async () => {
     await draft.save();
     if (draft.isDirty() || draft.conflicted()) throw Error("Save your entries online before finishing.");
+    const result = await api("/shifts/" + active.id + "/finish-work", {action: "finish", draft_version: draft.version()});
     dialog.close();
-    showBusinessNotice("Your work is saved. The owner can finish the station shift.");
+    draft.finish();
+    await showHome();
+    if (result.closed) showBusinessNotice("Shift closed. You can choose the next shift.");
   });
 }
 
