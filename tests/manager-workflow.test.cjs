@@ -506,6 +506,22 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await owner.getByText('Correction by Rohan Deshmukh', {exact:true}).click();
   await owner.getByRole('row', {name:/Asha Patil.*closing cash count.*545.*550/}).waitFor();
   await owner.getByRole('row', {name:/HP Pay collections.*170.*180/}).waitFor();
+
+  // An entries page that was left open should return to shift choice when the owner closes it.
+  const next = await (await context.request.post(origin + '/api/manager/shift', {data:{openings:{}}})).json();
+  await page.reload();
+  await page.getByRole('heading', {name:'Shift entries', exact:true}).waitFor();
+  const statusPath = origin + '/api/manager/shifts/' + next.id + '/status';
+  assert.deepEqual(await (await context.request.get(statusPath)).json(), {submitted:false});
+  const closings = Object.fromEntries(next.nozzles.map(nozzle => [nozzle.id, String(nozzle.opening / 1000)]));
+  const ownerSubmit = await ownerContext.request.post(origin + '/api/owner/shifts/' + next.id + '/submit', {
+    data:{closings, collections:{}, counted:'0'},
+  });
+  assert.equal(ownerSubmit.status(), 200);
+  assert.deepEqual(await (await context.request.get(statusPath)).json(), {submitted:true});
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.getByRole('heading', {name:'Choose your shift', exact:true}).waitFor();
+  await page.getByText('The previous shift has already been submitted.', {exact:true}).waitFor();
   assert.deepEqual(ownerErrors, []);
   assert.deepEqual(errors, []);
 });

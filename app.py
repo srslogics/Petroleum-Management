@@ -2002,6 +2002,13 @@ class Request:
             except sqlite3.IntegrityError:
                 fail("This salary, bill or bank reference already exists. Review the original record.", 409)
         if role == "manager":
+            status = re.fullmatch(r"/shifts/([0-9]{1,18})/status", route)
+            if status and method == "GET":
+                shift = db.execute("SELECT submitted_at FROM shifts WHERE id = ? AND station_id = ?",
+                                   (int(status[1]), user["station_id"])).fetchone()
+                if shift is None:
+                    fail("Shift not found.", 404)
+                return {"submitted": shift["submitted_at"] is not None}
             finish = re.fullmatch(r"/shifts/([0-9]{1,18})/finish-work", route)
             if finish and method == "POST":
                 return manager_finish_shift(db, user, int(finish[1]), data)
