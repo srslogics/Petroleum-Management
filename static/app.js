@@ -397,7 +397,7 @@ function showManager(state, {
   const rates = active?.rates ?? Object.fromEntries(fuelNames.map(fuel => [fuel, state.setup.fuels[fuel].rate]));
   const groups = nozzlesByMachine(nozzles);
   const missingRates = fuelNames.some(fuel => !rates[fuel]);
-  const editable = nozzles.filter(nozzle => nozzle.opening === null || (!active && nozzle.opening_source === "manager"));
+  const editable = nozzles.filter(nozzle => !active || nozzle.opening === null);
   const editableIds = new Set(editable.map(nozzle => nozzle.id));
   const openingValue = nozzle => nozzle.opening === null ? "" : decimal(nozzle.opening, 1000);
   const afterShift = state.last?.id ?? null;
@@ -446,7 +446,8 @@ function showManager(state, {
       </section>
       <section class="card card-flow" data-setup-step="3" hidden>
         <h2 tabindex="-1">Opening readings</h2>
-        <p>Check the readings shown. Enter any missing readings before you start selling fuel.</p>
+        <p>${active ? "Check the readings shown. Enter any missing readings before you start selling fuel." :
+          "Check each meter. If the number is different, enter the number on the meter."}</p>
         <div class="nozzle-list">${managerMachineSections(nozzles, nozzle => `<div class="nozzle-row" data-setup-nozzle="${nozzle.id}">
           <div><strong translate="no">${safe(nozzle.code)}</strong> ${managerFuelTag(nozzle.fuel)}
             <small>${nozzle.opening_source === "manager" ? `Saved by ${safe(nozzle.opening_saved_by)} · ${volume(nozzle.opening)}`
@@ -499,11 +500,12 @@ function showManager(state, {
     if (focus) form.querySelector(`[data-setup-step="${step}"] h2`).focus();
   };
 
-  const changes = () => {
+  const changes = (includeUnchanged = false) => {
     const selected = selection();
     return Object.fromEntries(editable.filter(nozzle => selected.has(nozzle.id)).flatMap(nozzle => {
       const value = form.elements["opening_" + nozzle.id].value;
-      return value !== "" && value !== openingValue(nozzle) ? [[nozzle.id, {reading: value, previous: nozzle.opening}]] : [];
+      return value !== "" && (includeUnchanged || value !== openingValue(nozzle))
+        ? [[nozzle.id, {reading: value, previous: nozzle.opening}]] : [];
     }));
   };
   const refreshSetup = current => {
@@ -515,9 +517,8 @@ function showManager(state, {
     if (sameShift) {
       const local = changes();
       for (const nozzle of currentNozzles) {
-        const value = local[nozzle.id]?.reading;
-        if (value !== undefined &&
-            (nozzle.opening === null || (!current.active && nozzle.opening_source === "manager"))) pending[nozzle.id] = value;
+        const change = local[nozzle.id];
+        if (change && change.previous === nozzle.opening) pending[nozzle.id] = change.reading;
       }
     }
     const selectedNozzles = currentNozzles.filter(nozzle => !nozzle.in_use && selected.has(nozzle.id)).map(nozzle => nozzle.id);
@@ -550,7 +551,7 @@ function showManager(state, {
     const selected = selection();
     for (const nozzle of editable.filter(nozzle => selected.has(nozzle.id))) {
       const input = form.elements["opening_" + nozzle.id];
-      input.required = nozzle.opening === null;
+      input.required = true;
       if (!input.validity.valid && step !== 3) redrawStep(3);
       if (!input.reportValidity()) return false;
     }
@@ -568,7 +569,7 @@ function showManager(state, {
     if (step !== 4 || !selection().size || !readingsValid()) return;
     const selected = selection();
     if (!form.elements.opening_cash.reportValidity()) return;
-    const opening_changes = changes();
+    const opening_changes = changes(!active);
     try {
       const values = {
         nozzle_ids: [...selected],

@@ -563,8 +563,12 @@ class WorkflowTest(unittest.TestCase):
         self.assertTrue(self.expect(200, first_path + "/finish-work", {"action": "finish", "draft_version": 1})["closed"])
         self.assertIsNone(self.expect(200, root + "?mode=personal")["active"])
         self.assertEqual(other.request(root + "?mode=personal")[1]["active"]["id"], second["id"])
-        following = self.expect(200, root, {"independent": True, "opening_cash": 0, "nozzle_ids": [1], "shift_slot": 2})
-        self.assertEqual([(n["id"], n["opening"]) for n in following["nozzles"]], [(1, 105000)])
+        next_shift = {"independent": True, "opening_cash": 0, "nozzle_ids": [1], "shift_slot": 2}
+        self.expect(409, root, next_shift | {"opening_changes": {"1": {"previous": 100000, "reading": "104.125"}}})
+        following = self.expect(200, root, next_shift | {
+            "opening_changes": {"1": {"previous": 105000, "reading": "104.125"}},
+        })
+        self.assertEqual([(n["id"], n["opening"], n["carried"]) for n in following["nozzles"]], [(1, 104125, False)])
         owner_path = f"/api/owner/shifts/{first['id']}"
         pending = self.expect(200, "/api/owner/business/operations")["pending_shifts"]
         self.assertEqual([shift["id"] for shift in pending], [first["id"], second["id"], following["id"]])
@@ -576,6 +580,7 @@ class WorkflowTest(unittest.TestCase):
             "draft_version": meters["version"], "till_revision": meters["till_revision"],
         })
         self.assertEqual(report["nozzles"][0]["litres"], 5000)
+        self.assertEqual(report["nozzles"][0]["closing"], 105000)
         self.assertEqual(report["collections"]["upi"], 2000)
         self.assertEqual(report["collections"]["credit"], 1500)
         self.assertEqual(self.expect(200, root + "?mode=personal")["active"]["id"], following["id"])
