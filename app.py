@@ -1237,7 +1237,10 @@ def daily_owner_report(db, sid, selected, *, in_write=False):
         """, (sid, selected)),
         ("""
         SELECT s.id, s.opened_at, s.submitted_at, s.report_json, u.name AS submitter,
-               r.reviewed_at, r.note AS review_note, reviewer.name AS reviewer
+               r.reviewed_at, r.note AS review_note, reviewer.name AS reviewer,
+               (SELECT COUNT(*) FROM corrections c JOIN users manager ON manager.id = c.requested_by
+                WHERE c.station_id = s.station_id AND c.shift_id = s.id AND c.resolved_at IS NULL
+                  AND manager.role = 'manager') AS pending_manager_edits
         FROM shifts s JOIN users u ON u.id = s.submitted_by
         LEFT JOIN reviews r ON r.shift_id = s.id
         LEFT JOIN users reviewer ON reviewer.id = r.user_id
@@ -1288,7 +1291,8 @@ def daily_owner_report(db, sid, selected, *, in_write=False):
             })
             meter["closing"] = nozzle["closing"]
             meter["litres"] += nozzle["litres"]
-        fields = ("id", "opened_at", "submitted_at", "submitter", "reviewed_at", "review_note", "reviewer")
+        fields = ("id", "opened_at", "submitted_at", "submitter", "reviewed_at", "review_note", "reviewer",
+                  "pending_manager_edits")
         shifts.append({key: row[key] for key in fields} | {
             key: payload[key] for key in ("expenses", "expected", "counted", "cash_difference", "sales", "collection_difference", "expense_note")
         } | {"payments": {method: payload["collections"].get(method, 0) for method in METHODS},
@@ -1532,10 +1536,134 @@ def business_date(value, label="a date"):
         fail(f"Enter {label} as YYYY-MM-DD.")
 
 
-def correction_list(db, sid, shift_id=None):
-    return [dict(row) for row in db.execute("""SELECT c.*, u.name AS requester, m.name AS responder
-        FROM corrections c JOIN users u ON u.id = c.requested_by LEFT JOIN users m ON m.id = c.responded_by
-        WHERE c.station_id = ? AND (? IS NULL OR c.shift_id = ?) ORDER BY c.id DESC""", (sid, shift_id, shift_id))]
+def corrections_query(sid, shift_id=None, requester_role=None):
+    return ("""SELECT c.*, u.name AS requester, u.role AS requester_role, m.name AS responder,
+                      s.business_date, s.submitted_at
+        FROM corrections c JOIN users u ON u.id = c.requested_by JOIN shifts s ON s.id = c.shift_id
+        LEFT JOIN users m ON m.id = c.responded_by
+        WHERE c.station_id = ? AND (? IS NULL OR c.shift_id = ?)
+          AND (? IS NULL OR u.role = ?) ORDER BY c.id DESC""",
+            (sid, shift_id, shift_id, requester_role, requester_role))
+
+
+def correction_list(db, sid, shift_id=None, requester_role=None):
+    return list(map(dict, db.execute(*corrections_query(sid, shift_id, requester_role))))
+
+
+def manager_edit_query(user, condition, value):
+    return ("""SELECT s.*, n.nozzle_ids
+        FROM shifts s LEFT JOIN shift_tills t ON t.shift_id = s.id AND t.manager_id = ?
+        LEFT JOIN manager_shift_finishes f ON f.shift_id = s.id AND f.manager_id = t.manager_id
+            AND f.till_version = t.version
+        LEFT JOIN manager_shift_nozzles n ON n.shift_id = s.id AND n.manager_id = ?
+        WHERE s.station_id = ? AND """ + condition + """
+          AND ((s.submitted_at IS NOT NULL AND (t.manager_id IS NOT NULL OR
+               (s.opened_by = ? AND NOT COALESCE(json_extract(s.opening_json, '$.per_till'), 0))))
+               OR f.manager_id IS NOT NULL)
+        ORDER BY s.id DESC""", (user["id"], user["id"], user["station_id"], value, user["id"]))
+
+
+def manager_past_shifts(db, user, day):
+    rows = db.execute(*manager_edit_query(user, "s.business_date = ?", day))
+    return [{"id": row["id"], "shift_slot": open_shift_public(row)["shift_slot"]} for row in rows]
+
+
+def manager_edit_fields(db, user, row):
+    opening = open_shift_public(row)
+    saved_report = json.loads(row["report_json"]) if row["submitted_at"] else None
+    tills = saved_report.get("tills", []) if saved_report is not None else load_tills(db, row["id"])
+    till = next((t for t in tills if t["manager_id"] == user["id"]), None)
+    all_fields = opening.get("independent") or (row["opened_by"] == user["id"] and len(tills) <= 1)
+    selected = set(json.loads(row["nozzle_ids"])) if row["nozzle_ids"] is not None else set()
+    draft = {} if saved_report is not None else (
+        unpack_draft(db.execute(*draft_query(user["station_id"], row["id"])).fetchone())["data"] or {})
+    values = draft.get("values", {})
+    fields = {}
+
+    def add(key, label, value, scale=0, minimum=0, optional=False):
+        fields[key] = {"label": label, "value": value, "scale": scale,
+                       "minimum": minimum, "optional": optional}
+
+    def draft_number(key, scale):
+        value = values.get(key)
+        if value in ("", None):
+            return None
+        try:
+            return number(value, scale, key)
+        except RequestError:
+            return None
+
+    for nozzle in (saved_report or opening)["nozzles"]:
+        if not all_fields and nozzle["id"] not in selected:
+            continue
+        ident = nozzle["id"]
+        closing = nozzle.get("closing") if saved_report is not None else draft_number(f"closing_{ident}", 3)
+        add(f"opening_{ident}", f"{nozzle['code']} opening reading", nozzle["opening"], 3)
+        add(f"closing_{ident}", f"{nozzle['code']} closing reading", closing, 3, nozzle["opening"] or 0)
+    if till:
+        add("opening_cash", "Opening cash", till["opening_cash"], 2)
+        add("cash", "Cash collected", till["cash"], 2)
+        add("expenses", "Till expenses", till["expenses"], 2)
+        add("counted", "Cash counted", till["counted"], 2)
+        add("expense_note", "Expense note", till.get("expense_note", ""))
+    elif all_fields and saved_report is not None and not opening.get("per_till"):
+        add("cash", "Cash collected", saved_report["collections"]["cash"], 2)
+        for key, label in (("expenses", "Till expenses"), ("counted", "Cash counted")):
+            add(key, label, saved_report[key], 2)
+        add("expense_note", "Expense note", saved_report.get("expense_note", ""))
+    if all_fields:
+        figures = (saved_report.get("collections", {}) | saved_report.get("fleet_payments", {})) if saved_report else {}
+        for method, label in (("upi", "UPI"), ("card", "Card"), ("hp_pay", "HP Pay"), ("dt_plus", "DT Plus")):
+            add(method, label + " collected", figures.get(method, 0) if saved_report else draft_number(method, 2) or 0, 2)
+        for fuel in FUELS:
+            for kind, label in (("delivery", f"{fuel} delivered"), ("physical", f"{fuel} left in tank")):
+                key = f"{kind}_{fuel}"
+                value = saved_report["fuels"][fuel][kind] if saved_report else draft_number(key, 3)
+                add(key, label, value if kind == "physical" else value or 0, 3, optional=kind == "physical")
+        add("shift_note", "Shift note", (saved_report or values).get("shift_note", ""))
+    add("other", "Other entry details", "")
+    return fields
+
+
+def manager_past_shift(db, user, method, shift_id, body):
+    with transaction(db, immediate=method == "POST"):
+        row = db.execute(*manager_edit_query(user, "s.id = ?", shift_id)).fetchone()
+        if not row:
+            fail("Shift not found.", 404)
+        fields = manager_edit_fields(db, user, row)
+        if method == "GET":
+            edits = [item for item in correction_list(db, user["station_id"], shift_id, "manager")
+                     if item["requested_by"] == user["id"]]
+            return {"id": shift_id, "date": row["business_date"], "fields": fields, "edits": edits}
+        values = mapping(body, "shift edit", ("field", "before", "value", "reason"))
+        key = values.get("field")
+        if not isinstance(key, str) or key not in fields:
+            fail("Choose an entry to edit.")
+        field = fields[key]
+        before = values.get("before")
+        if "before" not in values or type(before) is not type(field["value"]) or before != field["value"]:
+            fail("This entry changed. Go back and open it again.", 409)
+        value = values.get("value")
+        label = field["label"]
+        if field["scale"]:
+            value = number(value, field["scale"], label, optional=field["optional"])
+            if value is not None and value < field["minimum"]:
+                fail("The closing reading must be at least the opening reading.")
+        else:
+            value = note(value, label, 1000)
+        if value == before:
+            fail("Enter a different value.")
+        reason = required_note(values.get("reason"), "a reason for the edit", 500)
+        response = json.dumps({"field": key, "label": label, "before": before, "after": value, "scale": field["scale"]})
+        duplicate = db.execute("""SELECT id FROM corrections WHERE station_id = ? AND shift_id = ?
+            AND requested_by = ? AND response = ? AND resolved_at IS NULL""",
+            (user["station_id"], shift_id, user["id"], response)).fetchone()
+        if not duplicate:
+            stamp = now()
+            db.execute("""INSERT INTO corrections(station_id, shift_id, requested_by, requested_at, reason,
+                response, responded_by, responded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (user["station_id"], shift_id, user["id"], stamp, reason, response, user["id"], stamp))
+        return {"ok": True}
 
 
 def respond_correction(db, user, correction_id, body):
@@ -1566,7 +1694,7 @@ def business_queries(sid):
         ("SELECT r.shift_id FROM reviews r JOIN shifts s ON s.id = r.shift_id WHERE s.station_id = ?", (sid,)),
         ("SELECT * FROM exception_acknowledgements WHERE station_id = ?", (sid,)),
         ("SELECT fuel, opening_stock FROM fuels WHERE station_id = ?", (sid,)),
-        ("SELECT * FROM corrections WHERE station_id = ? ORDER BY id DESC", (sid,)),
+        corrections_query(sid),
         ("SELECT * FROM credit_allocations WHERE station_id = ? ORDER BY id", (sid,)),
         ("SELECT v.*, u.name AS actor FROM record_voids v JOIN users u ON u.id = v.user_id WHERE v.station_id = ?", (sid,)),
         ("SELECT r.*, u.name AS actor FROM market_receivables r JOIN users u ON u.id = r.user_id WHERE r.station_id = ? ORDER BY r.id DESC", (sid,)),
@@ -1711,7 +1839,11 @@ def business_state(db, sid, *, in_write=False, results=None):
         issue("unallocated-credit", "Unallocated customer credit", f"₹{unallocated / 100:,.2f} credit needs customer allocation.", unallocated)
     for row in corrections:
         if not row["resolved_at"]:
-            issue(f"correction:{row['id']}", "Correction request", f"Shift #{row['shift_id']}: {row['reason']}" + (" · Manager responded" if row["responded_at"] else " · Awaiting manager"), row["responded_at"] or row["requested_at"], row["shift_id"])
+            if row["requester_role"] == "manager":
+                issue(f"correction:{row['id']}", "Manager edit", f"Shift #{row['shift_id']} · {row['requester']}",
+                      row["requested_at"], row["shift_id"])
+            else:
+                issue(f"correction:{row['id']}", "Correction request", f"Shift #{row['shift_id']}: {row['reason']}" + (" · Manager responded" if row["responded_at"] else " · Awaiting manager"), row["responded_at"] or row["requested_at"], row["shift_id"])
     acknowledged = {row["exception_key"]: dict(row) for row in acks}
     for item in exceptions:
         ack = acknowledged.get(item["key"])
@@ -1734,7 +1866,7 @@ def operations_state(db, sid):
                 AND f.till_version = t.version
             WHERE s.station_id = ? AND s.submitted_at IS NULL ORDER BY t.manager_id""", (sid,)),
         ("SELECT * FROM tanks WHERE station_id = ?", (sid,)),
-        ("SELECT * FROM corrections WHERE station_id = ? ORDER BY id DESC", (sid,)),
+        corrections_query(sid),
         ("SELECT fuel, opening_stock FROM fuels WHERE station_id = ?", (sid,)),
         *(stock_query(sid, fuel) for fuel in FUELS),
     ])
@@ -1954,7 +2086,9 @@ def owner_control_route(db, user, method, route, body):
         reason = required_note(body.get("reason"), "the correction or clarification needed", 500)
         with transaction(db, immediate=True):
             report(db, sid, shift_id)
-            if db.execute("SELECT 1 FROM corrections WHERE station_id = ? AND shift_id = ? AND resolved_at IS NULL", (sid, shift_id)).fetchone():
+            if db.execute("""SELECT 1 FROM corrections c JOIN users u ON u.id = c.requested_by
+                          WHERE c.station_id = ? AND c.shift_id = ? AND u.role = 'owner'
+                            AND c.resolved_at IS NULL""", (sid, shift_id)).fetchone():
                 fail("An open correction request already exists for this shift.", 409)
             db.execute("INSERT INTO corrections(station_id, shift_id, requested_by, requested_at, reason) VALUES (?, ?, ?, ?, ?)", (sid, shift_id, user["id"], now(), reason))
         return {"ok": True}
@@ -2204,6 +2338,12 @@ class Request:
             except sqlite3.IntegrityError:
                 fail("This salary, bill or bank reference already exists. Review the original record.", 409)
         if role == "manager":
+            if method == "GET" and route == "/past-shifts":
+                day = parse_qs(self.environ.get("QUERY_STRING", ""), keep_blank_values=True).get("date", [now()[:10]])[0]
+                return manager_past_shifts(db, user, business_date(day))
+            past = re.fullmatch(r"/past-shifts/([0-9]{1,18})", route)
+            if past and method in ("GET", "POST"):
+                return manager_past_shift(db, user, method, int(past[1]), data)
             status = re.fullmatch(r"/shifts/([0-9]{1,18})/status", route)
             if status and method == "GET":
                 shift = db.execute("""SELECT s.submitted_at, f.manager_id IS NOT NULL AS finished
@@ -2255,7 +2395,7 @@ class Request:
                 return operations_state(db, user["station_id"])
             if method == "GET" and route == "/business/exceptions":
                 state = business_state(db, user["station_id"])
-                return {key: state[key] for key in ("active", "exceptions")}
+                return {key: state[key] for key in ("active", "active_shifts", "exceptions")}
             if method == "GET" and route == "/business/banking":
                 state = business_state(db, user["station_id"])
                 return {key: state[key] for key in ("settlements", "bank_records", "today")}
@@ -2302,7 +2442,7 @@ class Request:
             if control is not None:
                 return control
         if role == "manager" and route == "/corrections" and method == "GET":
-            return correction_list(db, user["station_id"])
+            return correction_list(db, user["station_id"], requester_role="owner")
         response = re.fullmatch(r"/corrections/([0-9]{1,18})/respond", route)
         if role == "manager" and method == "POST" and response:
             return respond_correction(db, user, int(response[1]), data)

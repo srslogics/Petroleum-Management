@@ -307,6 +307,32 @@ test('owner controls work through desktop and mobile screens', async t => {
   await request.getByRole('button',{name:'Close request',exact:true}).click();
   await request.locator('summary').getByText('Closed',{exact:true}).waitFor();
 
+  await manager.setViewportSize({width:320,height:800});
+  await manager.getByRole('button',{name:'Past shifts',exact:true}).click();
+  await manager.getByRole('button',{name:'Edit entries',exact:true}).click();
+  await manager.getByLabel('Entry to edit').selectOption('counted');
+  await manager.getByRole('button',{name:'Next',exact:true}).click();
+  assert.ok(await manager.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  await manager.getByLabel('Correct number').fill('101');
+  await manager.getByLabel('Why are you changing it?',{exact:true}).fill('Found an extra rupee');
+  await manager.getByRole('button',{name:'Send edit to owner',exact:true}).click();
+  await manager.getByText('Edit sent to the owner.',{exact:true}).waitFor();
+  await manager.getByText('Waiting for owner',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Daily report',exact:true}).click();
+  const flaggedShift = page.locator('#daily-shift-1');
+  await flaggedShift.getByText('Manager edits to review',{exact:true}).waitFor();
+  await flaggedShift.locator('summary').first().click();
+  await flaggedShift.getByRole('button',{name:'Open shift #1 report',exact:true}).click();
+  const proposedEdit = page.locator('article.business-record').filter({hasText:'Found an extra rupee'});
+  await proposedEdit.getByText('₹100.00',{exact:true}).waitFor();
+  await proposedEdit.getByText('₹101.00',{exact:true}).waitFor();
+  await proposedEdit.getByLabel('Resolution / adjustment made').fill('Checked the cash book');
+  await proposedEdit.getByRole('button',{name:'Mark reviewed',exact:true}).click();
+  await proposedEdit.getByText('Checked the cash book',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Daily report',exact:true}).click();
+  await page.getByRole('heading',{name:'Daily report',exact:true}).waitFor();
+  assert.equal(await flaggedShift.getByText('Manager edits to review',{exact:true}).count(),0);
+
   await post('manager/shift',{openings:{}});
   await post('owner/shifts/2/submit',{closings:{1:111,2:211},collections:{credit:50},counted:0});
   await openCollections();
