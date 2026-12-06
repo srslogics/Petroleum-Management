@@ -164,13 +164,13 @@ function showOperations(data) {
         ${errorbox}<button class="primary">Save ${fuel} tank</button></form>`).join('')}</div>
     </section>
     <section class="card card-flow">
-      <header class="section-head"><div><h2>Correction requests</h2><p>Requests sent from shift reports and the manager’s responses.</p></div></header>
+      <header class="section-head"><div><h2>Corrections and manager edits</h2><p>Review changes sent by managers and replies to your requests.</p></div></header>
       ${data.corrections.length ? `<div class="record-list">${data.corrections.map(item => `<details class="business-record">
-        <summary><span><strong>Shift #${item.shift_id}</strong><small>Requested ${timestamp(item.requested_at)}</small></span>
-          ${moneyBadge(item.resolved_at ? 'Closed' : item.responded_at ? 'Response received' : 'Awaiting manager', item.resolved_at ? 'neutral' : item.responded_at ? 'positive' : 'warning')}</summary>
+        <summary><span><strong>${item.requester_role === 'manager' ? 'Manager edit · ' : ''}Shift #${item.shift_id}</strong><small>${timestamp(item.requested_at)}</small></span>
+          ${moneyBadge(item.resolved_at ? 'Closed' : item.requester_role === 'manager' ? 'Needs owner review' : item.responded_at ? 'Response received' : 'Awaiting manager', item.resolved_at ? 'neutral' : 'warning')}</summary>
         <div class="record-body">${requestDetails(item)}
-        <button type="button" id="correction-shift-${item.id}" class="secondary">Open shift #${item.shift_id}</button>
-        ${item.resolved_at ? '' : `<form id="resolve-${item.id}" class="business-form">${businessNote('Resolution / adjustment made', 'resolution', true, 1000)}${errorbox}<button class="primary">Close request</button></form>`}</div>
+        ${item.submitted_at ? `<button type="button" id="correction-shift-${item.id}" class="secondary">Open shift #${item.shift_id}</button>` : ''}
+        ${item.resolved_at ? '' : correctionResolution(item)}</div>
       </details>`).join('')}</div>` : '<p class="inline-empty">No correction requests.</p>'}
     </section>`, 'operations');
   listen('refresh-operations', () => openBusiness('operations'));
@@ -183,17 +183,40 @@ function showOperations(data) {
   }
   fuelNames.forEach(fuel => saveBusinessForm('tank-' + fuel, '/tanks', {fuel}, 'operations'));
   data.corrections.forEach(item => {
-    listen('correction-shift-' + item.id, () => openShiftReport(item.shift_id, 'operations'));
+    if (item.submitted_at) listen('correction-shift-' + item.id, () => openShiftReport(item.shift_id, 'operations'));
     if (!item.resolved_at) saveBusinessForm('resolve-' + item.id, '/corrections/' + item.id + '/resolve', {}, 'operations');
   });
 }
 
 function requestDetails(item) {
+  if (item.requester_role === 'manager') {
+    const edit = JSON.parse(item.response);
+    return `<dl class="record-notes">
+      <div><dt>Entry</dt><dd>${safe(edit.label)}</dd></div>
+      ${role === 'owner' ? `<div><dt>Manager</dt><dd>${safe(item.requester)}</dd></div>` : ''}
+      <div><dt>Before</dt><dd translate="no">${safe(managerEditValue(edit.before, edit.scale))}</dd></div>
+      <div><dt>After</dt><dd translate="no">${safe(managerEditValue(edit.after, edit.scale))}</dd></div>
+      <div><dt>Reason</dt><dd translate="no">${safe(item.reason)}</dd></div>
+      ${item.resolved_at ? `<div><dt>Owner resolution</dt><dd translate="no">${safe(item.resolution)}</dd></div>` : ''}
+    </dl>`;
+  }
   return `<dl class="record-notes">
     <div><dt>Request</dt><dd translate="no">${safe(item.reason)}</dd></div>
     ${item.response ? `<div><dt>Manager response</dt><dd translate="no">${safe(item.response)}</dd></div>` : ''}
     ${item.resolved_at ? `<div><dt>Owner resolution</dt><dd translate="no">${safe(item.resolution)}</dd></div>` : ''}
   </dl>`;
+}
+
+function correctionResolution(item) {
+  return `<form id="resolve-${item.id}" class="business-form">
+    ${businessNote('Resolution / adjustment made', 'resolution', true, 1000)}
+    ${errorbox}<button class="primary">${item.requester_role === 'manager' ? 'Mark reviewed' : 'Close request'}</button>
+  </form>`;
+}
+
+function managerEditValue(value, scale) {
+  if (value === null || value === '') return '—';
+  return scale === 3 ? volume(value) : scale === 2 ? money(value) : value;
 }
 
 function showExceptions(data) {
@@ -217,7 +240,7 @@ function showExceptions(data) {
   }, 'change');
   data.exceptions.forEach((item, index) => {
     if (item.shift_id) listen('exception-shift-' + index, async () => {
-      if (data.active?.id === item.shift_id) await openBusiness('operations');
+      if (data.active_shifts?.some(shift => shift.id === item.shift_id)) await openBusiness('operations');
       else await openShiftReport(item.shift_id, 'exceptions');
     });
     if (!item.acknowledgement) saveBusinessForm('ack-' + index, '/exceptions/acknowledge', {key:item.key}, 'exceptions');
@@ -314,8 +337,9 @@ function correctionPanel(shift) {
       ${businessNote('Ask the manager to clarify or correct', 'reason', true)}${errorbox}<button class="secondary">Send correction request</button></form>
     ${requests.length || revisions.length ? `<div class="record-list">
       ${requests.map(item => `<article class="business-record">
-        <header class="section-head record-heading"><h3>Correction request</h3>${moneyBadge(item.resolved_at ? 'Closed' : 'Open', item.resolved_at ? 'neutral' : 'warning')}</header>
-        <div class="record-body">${requestDetails(item)}</div>
+        <header class="section-head record-heading"><h3>${item.requester_role === 'manager' ? 'Manager edit' : 'Correction request'}</h3>${moneyBadge(item.resolved_at ? 'Closed' : item.requester_role === 'manager' ? 'Needs owner review' : 'Open', item.resolved_at ? 'neutral' : 'warning')}</header>
+        <div class="record-body">${requestDetails(item)}
+          ${item.requester_role === 'manager' && !item.resolved_at ? correctionResolution(item) : ''}</div>
       </article>`).join('')}
       ${revisions.map(item => `<details class="business-record">
         <summary><span><strong>Correction by ${safe(item.actor)}</strong><small>${timestamp(item.created_at)}</small></span></summary>
@@ -360,6 +384,13 @@ function bindCorrectionPanel(shift, source) {
     await api('/shifts/' + shift.id + '/corrections', fields(form));
     await openShiftReport(shift.id, source);
   });
+  for (const item of shift.corrections || []) {
+    if (item.requester_role !== 'manager' || item.resolved_at) continue;
+    bindForm('resolve-' + item.id, async form => {
+      await api('/corrections/' + item.id + '/resolve', fields(form));
+      await openShiftReport(shift.id, source);
+    });
+  }
 }
 
 function fillCorrectionForm(form, shift) {
@@ -397,6 +428,76 @@ async function openManagerRequests() {
   requests.forEach(item => { if (!item.resolved_at && !item.responded_at) bindForm('respond-' + item.id, async form => {
     await api('/corrections/' + item.id + '/respond', fields(form)); await openManagerRequests();
   }); });
+}
+
+async function openManagerPastShifts(day = ownerToday(), notice = "") {
+  const shifts = await api('/past-shifts?date=' + encodeURIComponent(day));
+  shell(`${heading('', 'Past shifts', 'Pick the date of the shift you want to edit.')}
+    <section class="card card-flow manager-shift-setup">
+      <form id="past-shift-date" class="business-form">
+        <label>Shift date<input type="date" name="date" value="${safe(day)}" max="${ownerToday()}" required></label>
+        ${errorbox}<button class="primary">Show shifts</button>
+      </form>
+      ${shifts.length ? `<div class="record-list">${shifts.map(shift => `<div class="business-record record-body">
+        <strong>${safe(managerShiftLabel(shift.shift_slot))}</strong>
+        <small>Shift #${shift.id}</small>
+        <button id="edit-past-${shift.id}" class="secondary" type="button">Edit entries</button>
+      </div>`).join('')}</div>` : '<p>No finished shifts for this date.</p>'}
+    </section>`, 'past-shifts');
+  if (notice) showBusinessNotice(notice);
+  bindForm('past-shift-date', form => openManagerPastShifts(form.elements.date.value));
+  for (const shift of shifts) listen('edit-past-' + shift.id, () => openManagerPastEntry(shift.id, day));
+}
+
+async function openManagerPastEntry(id, day, notice = "") {
+  const shift = await api('/past-shifts/' + id);
+  const title = businessDay(shift.date) + ' · Shift #' + shift.id;
+  shell(`${heading(title, 'Edit past entries', 'Choose the entry you want to change.')}
+    <section class="card card-flow manager-shift-setup">
+      <form id="past-shift-field" class="business-form">
+        <label>Entry to edit<select name="field" required>
+          <option value="">Choose an entry</option>
+          ${Object.entries(shift.fields).map(([key, field]) => `<option value="${safe(key)}">${safe(field.label)}</option>`).join('')}
+        </select></label>
+        ${errorbox}<button class="primary">Next</button>
+        <button id="back-past-date" class="secondary" type="button">Back</button>
+      </form>
+    </section>
+    ${shift.edits.length ? `<section class="card card-flow manager-shift-setup"><h2>Edits you sent</h2>
+      <div class="record-list">${shift.edits.map(edit => `<details class="business-record">
+        <summary><span>${safe(JSON.parse(edit.response).label)}<small>${timestamp(edit.requested_at)}</small></span>
+          ${moneyBadge(edit.resolved_at ? 'Reviewed' : 'Waiting for owner', edit.resolved_at ? 'neutral' : 'warning')}</summary>
+        <div class="record-body">${requestDetails(edit)}</div>
+      </details>`).join('')}</div></section>` : ''}`, 'past-shifts');
+  if (notice) showBusinessNotice(notice);
+  listen('back-past-date', () => openManagerPastShifts(day));
+  bindForm('past-shift-field', form => showManagerPastEdit(shift, day, form.elements.field.value, title));
+}
+
+function showManagerPastEdit(shift, day, key, title) {
+  const field = shift.fields[key];
+  const input = field.scale ? numberField(field.scale === 3 ? 'Correct number (L)' : 'Correct number (₹)', 'value', {
+    value: field.value === null ? undefined : decimal(field.value, 10 ** field.scale),
+    min: decimal(field.minimum, 10 ** field.scale),
+    step: field.scale === 3 ? '0.001' : '0.01', required: !field.optional,
+  }) : `<label>Correct details<textarea name="value" maxlength="1000">${safe(field.value)}</textarea></label>`;
+  shell(`${heading(title, 'Change an entry')}
+    <section class="card card-flow manager-shift-setup">
+      <h2>${safe(field.label)}</h2>
+      <dl class="key-values"><div><dt>Saved value</dt><dd translate="no">${safe(managerEditValue(field.value, field.scale))}</dd></div></dl>
+      <form id="past-shift-edit" class="business-form">
+        ${input}
+        ${businessNote('Why are you changing it?', 'reason', true, 500)}
+        <p class="quiet">The owner will see your edit. The shift report stays as it was until the owner makes a correction.</p>
+        ${errorbox}<button class="primary">Send edit to owner</button>
+        <button id="back-past-entry" class="secondary" type="button">Back</button>
+      </form>
+    </section>`, 'past-shifts');
+  listen('back-past-entry', () => openManagerPastEntry(shift.id, day));
+  bindForm('past-shift-edit', async form => {
+    await api('/past-shifts/' + shift.id, {...fields(form), field: key, before: field.value});
+    if (form.isConnected) await openManagerPastEntry(shift.id, day, 'Edit sent to the owner.');
+  });
 }
 
 function showBusinessNotice(message) {

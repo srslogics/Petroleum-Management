@@ -117,7 +117,8 @@ function dailyShiftDetails(shift) {
   const tills = shift.tills.length ? dailyDisclosure(key + "-tills", "Cash by till",
     tillBreakdown(key + "-tills-label", shift.tills.map(till => ({...till, shift_id: shift.id})))) : "";
   return dailyDisclosure(key, `<span class="daily-shift-name"><strong>${slot}</strong>
-      <small>${safe(shift.submitter)} · ${reviewStatus(shift)}</small></span>
+      <small>${safe(shift.submitter)} · ${reviewStatus(shift)}</small>
+      ${shift.pending_manager_edits ? moneyBadge("Manager edits to review", "warning") : ""}</span>
       <span class="daily-shift-figure"><small>Metered sales</small><strong>${money(shift.sales)}</strong><small>${volume(shift.litres)} sold</small></span>
       <span class="daily-shift-figure"><small>Cash difference</small><strong class="${shift.cash_difference ? "discrepancy" : ""}">${money(shift.cash_difference)}</strong></span>`,
     `<p class="daily-shift-time">Opened ${timestamp(shift.opened_at)} · Submitted ${timestamp(shift.submitted_at)}</p>

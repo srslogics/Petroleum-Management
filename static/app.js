@@ -200,7 +200,7 @@ function workspaceNavigation(view) {
   const links = items => items.map(([id, label]) =>
     `<button class="nav-button" id="${id}" type="button" ${view === id ? 'aria-current="page"' : ""}>${navigationIcon(id)}<span>${label}</span></button>`
   ).join("");
-  if (role === "manager") return links([["home", "My shift"], ["requests", "Owner requests"], ["security", "Account security"]]);
+  if (role === "manager") return links([["home", "My shift"], ["past-shifts", "Past shifts"], ["requests", "Owner requests"], ["security", "Account security"]]);
   const [[label, primary], ...other] = ownerNavigation;
   const group = ([heading, items]) => `<div class="owner-nav-group" role="group" aria-label="${heading}"><span class="owner-nav-label" aria-hidden="true">${heading}</span>${links(items)}</div>`;
   const moreActive = other.some(([, items]) => items.some(([id]) => id === view));
@@ -258,7 +258,10 @@ function shell(content, view = "home") {
   listen("home", showHome);
   listen("security", openAccountSecurity);
   bindItemNotifications();
-  if (role === "manager") listen("requests", openManagerRequests);
+  if (role === "manager") {
+    listen("requests", openManagerRequests);
+    listen("past-shifts", () => openManagerPastShifts());
+  }
   if (role === "owner") {
     const more = document.getElementById("owner-more");
     const setMore = expanded => more.setAttribute("aria-expanded", String(expanded));
@@ -1179,6 +1182,7 @@ function navigationIcon(id) {
     notifications: '<path d="M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/>',
     more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
     home: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+    'past-shifts': '<path d="M3 12a9 9 0 1 1 2.6 6.4M3 5v7h7m2-5v5l3 2"/>',
     'daily-report': '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6M9 12h6"/>',
     ledger: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 3v18m3-13h6m-6 4h6m-6 4h4"/>',
     money: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M16 14h2"/>',

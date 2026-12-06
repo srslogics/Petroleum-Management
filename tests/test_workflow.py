@@ -563,6 +563,11 @@ class WorkflowTest(unittest.TestCase):
         self.assertTrue(self.expect(200, first_path + "/finish-work", {"action": "finish", "draft_version": 1})["closed"])
         self.assertIsNone(self.expect(200, root + "?mode=personal")["active"])
         self.assertEqual(other.request(root + "?mode=personal")[1]["active"]["id"], second["id"])
+        past = f"/api/manager/past-shifts/{first['id']}"
+        self.assertEqual(self.expect(200, past)["fields"]["closing_1"]["value"], 105000)
+        self.assertEqual(other.request(past)[0], 404)
+        self.expect(200, past, {"field": "shift_note", "before": "", "value": "Meter book checked",
+                                "reason": "Forgot to add the note before handing over"})
         next_shift = {"independent": True, "opening_cash": 0, "nozzle_ids": [1], "shift_slot": 2}
         self.expect(409, root, next_shift | {"opening_changes": {"1": {"previous": 100000, "reading": "104.125"}}})
         following = self.expect(200, root, next_shift | {

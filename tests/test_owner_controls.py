@@ -1,4 +1,5 @@
 """Owner money, operations and access controls through the public WSGI API."""
+import json
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -286,6 +287,45 @@ class OwnerControlsTest(unittest.TestCase):
         self.assertFalse(any(row['kind']=='Correction request' for row in self.state()['exceptions']))
         self.call('/api/manager/shift', {'openings':{}})
         self.call(route + '/revise', body | {'correction_reason':'Too late'}, status=409)
+
+    def test_manager_edits_an_older_shift_and_owner_reviews_original_and_proposed_values(self):
+        shift, _ = self.submit()
+        self.now.return_value = "2026-11-23T10:00:00+05:30"
+        self.call('/api/manager/shift', {'openings': {}})
+        path = f"/api/manager/past-shifts/{shift['id']}"
+        self.assertEqual(self.call('/api/manager/past-shifts?date=2026-11-22')[0]['id'], shift['id'])
+        self.assertFalse(self.call('/api/manager/past-shifts?date=2026-11-23'))
+        saved = self.call(path)
+        self.assertEqual(saved['fields']['closing_1']['value'], 110000)
+        self.assertNotIn('credit', saved['fields'])
+        self.assertNotIn('Fleet A', str(saved))
+        values = {'field': 'closing_1', 'before': 110000, 'value': '110.25', 'reason': 'Checked meter book'}
+        self.call(path, values | {'before': 109000}, status=409)
+        self.call(path, values | {'value': '99'}, status=400)
+        self.call(path, values)
+        self.call(path, values)
+        edits = self.call(path)['edits']
+        self.assertEqual(len(edits), 1)
+        self.assertFalse(self.call('/api/manager/corrections'))
+        self.assertTrue(any(item['kind'] == 'Manager edit' for item in self.state()['exceptions']))
+        report_path = f"/api/owner/shifts/{shift['id']}"
+        report = self.call(report_path)
+        self.assertEqual(report['nozzles'][0]['closing'], 110000)
+        self.assertEqual(json.loads(report['corrections'][0]['response'])['after'], 110250)
+        day_path = '/api/owner/daily-report?date=2026-11-22'
+        self.assertEqual(self.call(day_path)['shifts'][0]['pending_manager_edits'], 1)
+        credentials = {'identifier': '9000000003', 'password': 'AnotherManagerPass!'}
+        self.call('/api/owner/managers', {'name': 'Other Manager', 'phone': credentials['identifier'],
+                                         'password': credentials['password']})
+        other = Browser(self.app)
+        self.assertEqual(other.request('/api/manager/login', credentials)[0], 200)
+        self.assertEqual(other.request(path)[0], 404)
+        self.assertEqual(other.request(path, values)[0], 404)
+        resolve = f"/api/owner/corrections/{edits[0]['id']}/resolve"
+        self.call(resolve, {'resolution': 'Checked against the meter book'})
+        self.assertTrue(self.call(path)['edits'][0]['resolved_at'])
+        self.assertEqual(self.call(day_path)['shifts'][0]['pending_manager_edits'], 0)
+        self.assertFalse(any(item['kind'] == 'Manager edit' for item in self.state()['exceptions']))
 
     def test_manager_disable_reset_edit_and_session_revocation(self):
         manager = self.call('/api/owner/managers')[0]

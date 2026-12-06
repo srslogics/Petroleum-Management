@@ -8,6 +8,42 @@ Daily operations|रोज़ का काम|रोजचे काम
 Station operations|स्टेशन का काम|स्टेशनचे काम
 My shift|मेरी शिफ्ट|माझी शिफ्ट
 Owner requests|मालिक के सवाल|मालकाचे प्रश्न
+Past shifts|पुरानी शिफ्टें|मागील शिफ्ट
+Pick the date of the shift you want to edit.|जिस शिफ्ट की जानकारी बदलनी है उसकी तारीख चुनें।|ज्या शिफ्टची माहिती बदलायची आहे ती तारीख निवडा.
+Shift date|शिफ्ट की तारीख|शिफ्टची तारीख
+Show shifts|शिफ्ट देखें|शिफ्ट पाहा
+Edit entries|जानकारी बदलें|माहिती बदला
+No finished shifts for this date.|इस तारीख की कोई पूरी हुई शिफ्ट नहीं है।|या तारखेला पूर्ण झालेली शिफ्ट नाही.
+Edit past entries|पुरानी जानकारी बदलें|जुनी माहिती बदला
+Choose the entry you want to change.|जो बदलना है उसे चुनें।|जे बदलायचे आहे ते निवडा.
+Entry to edit|क्या बदलना है|काय बदलायचे आहे
+Choose an entry|एक चीज़ चुनें|एक गोष्ट निवडा
+Edits you sent|आपके भेजे हुए बदलाव|तुम्ही पाठवलेले बदल
+Waiting for owner|मालिक की जाँच बाकी है|मालकाची तपासणी बाकी आहे
+Reviewed|जाँच हुई|तपासले
+Change an entry|जानकारी बदलें|माहिती बदला
+Saved value|पहले की जानकारी|आधीची माहिती
+Correct number (L)|सही नंबर (लीटर)|बरोबर नंबर (लिटर)
+Correct number (₹)|सही रकम (₹)|बरोबर रक्कम (₹)
+Correct details|सही जानकारी|बरोबर माहिती
+Why are you changing it?|आप इसे क्यों बदल रहे हैं?|तुम्ही हे का बदलत आहात?
+The owner will see your edit. The shift report stays as it was until the owner makes a correction.|मालिक आपका बदलाव देखेंगे। रिपोर्ट में बदलाव मालिक करेंगे।|मालक तुमचा बदल पाहतील. अहवालात बदल मालक करतील.
+Send edit to owner|बदल मालिक को भेजें|बदल मालकाला पाठवा
+Edit sent to the owner.|बदल मालिक को भेज दिया।|बदल मालकाला पाठवला.
+Entry|जानकारी|माहिती
+Before|पहले|आधी
+After|बाद में|नंतर
+Reason|कारण|कारण
+Other entry details|बाकी जानकारी|इतर माहिती
+Cash counted|गिने हुए नकद पैसे|मोजलेली रोख रक्कम
+UPI collected|UPI से मिले पैसे|UPI ने मिळालेले पैसे
+Card collected|कार्ड से मिले पैसे|कार्डने मिळालेले पैसे
+Petrol delivered|आया हुआ पेट्रोल|आलेले पेट्रोल
+Diesel delivered|आया हुआ डीज़ल|आलेले डिझेल
+Petrol left in tank|टंकी में बचा पेट्रोल|टाकीत उरलेले पेट्रोल
+Diesel left in tank|टंकी में बचा डीज़ल|टाकीत उरलेले डिझेल
+Enter a different value.|पहले से अलग जानकारी भरें।|आधीपेक्षा वेगळी माहिती भरा.
+This entry changed. Go back and open it again.|यह जानकारी बदल गई है। वापस जाकर इसे फिर खोलें।|ही माहिती बदलली आहे. मागे जाऊन ती पुन्हा उघडा.
 Account security|खाते की सुरक्षा|खात्याची सुरक्षा
 Sign in|लॉग इन करें|लॉग इन करा
 Sign out|लॉग आउट करें|लॉग आउट करा
@@ -369,6 +405,8 @@ const managerPatterns = [
   [/^Shift 2 · 2 pm to 8 pm(.*)$/, "शिफ्ट 2 · दोपहर 2 से रात 8 बजे$1", "शिफ्ट 2 · दुपारी 2 ते रात्री 8$1"],
   [/^Shift 3 · 8 pm to 8 am(.*)$/, "शिफ्ट 3 · रात 8 से सुबह 8 बजे$1", "शिफ्ट 3 · रात्री 8 ते सकाळी 8$1"],
   [/^(.+) has a new opening reading\. Go back and tap Refresh readings\.$/, "$1 की नई रीडिंग आ गई है। वापस जाएँ और रीडिंग फिर से लोड करें।", "$1 चे नवीन रीडिंग आले आहे. मागे जा आणि रीडिंग पुन्हा उघडा."],
+  [/^(.+) opening reading$/, "$1 शुरू की रीडिंग", "$1 सुरुवातीचे रीडिंग"],
+  [/^(.+) closing reading$/, "$1 आखिरी रीडिंग", "$1 शेवटचे रीडिंग"],
   [/^(.+) · (Petrol|Diesel)$/, "$1 · $2", "$1 · $2", 2],
   [/^(₹[\d,]+) × quantity$/, "$1 के नोट या सिक्के", "$1 च्या नोटा किंवा नाणी"],
   [/^Saved entries loaded · (.+)$/, "सेव की हुई जानकारी खुल गई · $1", "जतन केलेली माहिती उघडली · $1"],
