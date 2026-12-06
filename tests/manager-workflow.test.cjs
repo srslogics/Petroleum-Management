@@ -551,12 +551,23 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await page.getByRole('heading', {name:'Choose your shift', exact:true}).waitFor();
   await page.getByText('The previous shift has already been submitted.', {exact:true}).waitFor();
 
-  async function openPersonalShift(tab, machine, nozzle, slot) {
+  async function openPersonalShift(tab, machine, nozzle, slot, correctedOpening) {
     await shiftChoice(tab, slot).check();
     await tab.getByRole('button', {name:'Choose nozzles', exact:true}).click();
     await tab.locator('[data-setup-step="2"]').getByText(machine, {exact:true}).click();
     await tab.getByRole('checkbox', {name:nozzle, exact:true}).check();
     await tab.getByRole('button', {name:'Enter opening readings', exact:true}).click();
+    if (correctedOpening) {
+      const reading = tab.getByRole('spinbutton', {name:'Opening reading (L)', exact:true});
+      assert.equal(await reading.inputValue(), '125');
+      await reading.fill('');
+      await tab.getByRole('button', {name:'Enter opening cash', exact:true}).click();
+      assert.ok(await reading.isVisible(), 'A cleared reading is required');
+      await reading.fill(correctedOpening);
+      await tab.getByRole('button', {name:'Refresh readings', exact:true}).click();
+      await tab.getByText('Latest opening readings loaded.', {exact:true}).waitFor();
+      assert.equal(await reading.inputValue(), correctedOpening);
+    }
     await tab.getByRole('button', {name:'Enter opening cash', exact:true}).click();
     await tab.getByRole('button', {name:'Open shift', exact:true}).click();
     await tab.getByRole('heading', {name:'Shift entries', exact:true}).waitFor();
@@ -584,8 +595,8 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await staleTab.evaluate(() => window.dispatchEvent(new Event('focus')));
   await staleTab.getByRole('heading', {name:'Choose your shift', exact:true}).waitFor();
   await staleTab.close();
-  await openPersonalShift(page, 'M1 · Machine 1', 'M1-N1 · MS (Petrol)', '2');
-  await page.getByText('Opening 125 L', {exact:false}).waitFor();
+  await openPersonalShift(page, 'M1 · Machine 1', 'M1-N1 · MS (Petrol)', '2', '126.25');
+  await page.getByText('Opening 126.25 L', {exact:false}).waitFor();
   await second.getByRole('heading', {name:'Shift entries', exact:true}).waitFor();
   await owner.getByRole('button', {name:'Operations', exact:true}).click();
   const reconciliationCard = owner.getByRole('region', {name:'Ready to reconcile'});
