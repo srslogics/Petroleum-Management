@@ -214,12 +214,14 @@ function openActiveNozzle(form, active, nozzle) {
 
 function showManagerEntry(active) {
   const perTill = active.per_till;
-  const steps = ["meters", "collections", "stock", "deliveries", perTill ? "till" : "expenses", "notes", "review"];
+  const cashStep = perTill ? "till" : "expenses";
+  const steps = ["meters", "collections", cashStep, "notes", "review"];
   const stepKey = managerDraftKey(active) + ":step";
   let current = 0;
   try {
-    const savedStep = steps.indexOf(sessionStorage.getItem(stepKey));
-    if (savedStep >= 0) current = savedStep;
+    const savedStep = sessionStorage.getItem(stepKey);
+    const resumeStep = ["stock", "deliveries"].includes(savedStep) ? cashStep : savedStep;
+    current = Math.max(0, steps.indexOf(resumeStep));
   } catch {}
 
   shell(`<div class="manager-entry-pages">
@@ -231,25 +233,8 @@ function showManagerEntry(active) {
     <p id="manager-nozzle-count" class="quiet" role="status"></p><p id="manager-nozzles-empty" hidden>Choose My nozzles to show the meters you’re working on.</p><div class="nozzle-list">${managerMachineSections(active.nozzles, nozzle => managerMeterRow(nozzle, active.rates))}</div>
 
     </section>
-    <section id="manager-panel-stock" class="card card-flow manager-panel" hidden><h2>Fuel left in the tanks</h2><p class="quiet">If you checked the tanks at the end of the shift, enter the litres you measured.</p><div class="fuel-grid">${fuelNames.map(f=>numberField(f+' left in tank (litres)','physical_'+f,{step:'0.001',placeholder:'Optional'})).join('')}</div></section>
     <section id="manager-panel-collections" class="card card-flow manager-panel" hidden><header class="section-head"><div><h2>Payments received</h2><p>${perTill ? "Enter each payment total once. You will enter cash on the till page." : "Enter the total for each way customers paid during this shift."}</p></div></header><div class="field-grid">${Object.entries({...managerMethods, ...fleetMethods}).filter(([key])=>!perTill||key !== 'cash').map(([key,label])=>numberField(label+' collected (₹)',key)).join('')}${perTill ? "" : numberField('Actual cash counted (₹)','counted',{required:true})}</div>${perTill ? "" : '<button id="manager-count-cash" type="button" class="secondary">Count notes and coins</button>'}
     <details class="manager-optional business-record"><summary><span>Payment references (optional)</span></summary><div class="record-body"><p class="quiet">You can enter the totals above or list the payments below. If you list payments, the app adds them up for you.</p>${entrySection('payments','Payments',perTill?'Add UPI or card payments here.':'Add cash, UPI or card payments here.')}</div></details></section>
-    <section id="manager-panel-deliveries" class="card card-flow manager-panel" hidden>
-      <header class="section-head"><div><h2>Did a tanker bring fuel?</h2>
-        <p>If you received a tanker, enter the litres it delivered. Enter it once for the station. If no tanker came, leave this blank.</p>
-      </div></header>
-      <div class="fuel-grid">${fuelNames.map(fuel => numberField(fuel + ' received (litres)', 'delivery_' + fuel, {
-        step:'0.001', placeholder:'Leave blank if none',
-      })).join('')}</div>
-      <details class="manager-optional business-record">
-        <summary>Add supplier or delivery slip details (optional)</summary>
-        <div class="record-body card-flow">
-          <p class="quiet">If you add delivery details here, the app adds the litres for you.</p>
-          <button class="secondary" type="button" data-add-entry="deliveries">Add tanker delivery</button>
-          <div data-entry-list="deliveries"></div>
-        </div>
-      </details>
-    </section>
     ${perTill ? `<section id="manager-panel-till" class="card card-flow manager-panel" hidden>
       <h2>Close your till</h2>
       <p>Enter cash collected, any cash expenses, and the cash you counted.</p>
@@ -276,18 +261,43 @@ function showManagerEntry(active) {
       <button id="manager-step-next" type="button" class="primary">Save and next</button>
       <button id="manager-step-back" type="button" class="secondary">Back</button>
     </div>
-    ${perTill ? "" : managerCashCounter()}</form>
+    ${perTill ? "" : managerCashCounter()}
     <p id="manager-save-status" class="quiet" role="status" aria-live="polite">Loading your saved entries…</p>
     <button id="manager-next-after-submission" type="button" class="primary" hidden>Choose your shift</button>
     <button id="manager-load-draft" type="button" class="secondary" hidden>Load saved entries</button>
     <details id="manager-entry-tools" class="business-record">
-      <summary>More actions</summary><div class="record-body workspace-actions">
-        <button id="manager-import-figures" type="button" class="text-button">Load readings or payments</button>
-        <button id="manager-read-document" type="button" class="text-button">Read a receipt or delivery slip</button>
-        <button id="manager-save-now" type="button" class="text-button">Save now</button>
-        <button id="manager-refresh-shift" type="button" class="text-button">Refresh shift</button>
+      <summary>More actions</summary><div class="record-body card-flow">
+        <div class="workspace-actions">
+          <button id="manager-import-figures" type="button" class="text-button">Load readings or payments</button>
+          <button id="manager-read-document" type="button" class="text-button">Read a receipt or delivery slip</button>
+          <button id="manager-save-now" type="button" class="text-button">Save now</button>
+          <button id="manager-refresh-shift" type="button" class="text-button">Refresh shift</button>
+        </div>
+        <details id="manager-stock-tools" class="manager-optional business-record">
+          <summary>Stock and delivery details (optional)</summary>
+          <div class="record-body card-flow">
+            <h3>Fuel left in the tanks</h3>
+            <div class="fuel-grid">${fuelNames.map(fuel => numberField(fuel + ' left in tank (litres)', 'physical_' + fuel, {
+              step: '0.001', placeholder: 'Optional',
+            })).join('')}</div>
+            <h3>Fuel deliveries</h3>
+            <p class="quiet">Enter each delivery once for the station.</p>
+            <div class="fuel-grid">${fuelNames.map(fuel => numberField(fuel + ' received (litres)', 'delivery_' + fuel, {
+              step: '0.001', placeholder: 'Leave blank if none',
+            })).join('')}</div>
+            <details class="manager-optional business-record">
+              <summary>Add supplier or delivery slip details (optional)</summary>
+              <div class="record-body card-flow">
+                <p class="quiet">If you add delivery details here, the app adds the litres for you.</p>
+                <button class="secondary" type="button" data-add-entry="deliveries">Add tanker delivery</button>
+                <div data-entry-list="deliveries"></div>
+              </div>
+            </details>
+          </div>
+        </details>
       </div>
     </details>
+    </form>
     </div>`);
   const form=document.querySelector('#close-shift');
   showManagerNozzleSelection(form, active);
@@ -318,6 +328,10 @@ function showManagerEntry(active) {
   };
   for (const panel of panels) panel.querySelector("h2").tabIndex = -1;
   form.showStep = select;
+  form.showStockTools = () => {
+    document.getElementById("manager-entry-tools").open = true;
+    document.getElementById("manager-stock-tools").open = true;
+  };
   select(steps[current], false);
   let handlingInvalid = false;
   form.addEventListener("invalid", event => {
@@ -328,8 +342,9 @@ function showManagerEntry(active) {
     const cash = event.target.closest("#manager-cash-dialog");
     if (cash && !cash.open) cash.showModal();
     if (panel) select(panel.id.replace("manager-panel-", ""), false);
-    const details = event.target.closest("details");
-    if (details) details.open = true;
+    for (let details = event.target.closest("details"); details; details = details.parentElement.closest("details")) {
+      details.open = true;
+    }
   }, true);
   const draft = bindShiftDraft(form, active);
   const stepFormError = form.querySelector(":scope > .form-error");

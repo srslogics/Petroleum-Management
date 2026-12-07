@@ -33,8 +33,8 @@ async function resumeShift(page) {
   await page.locator('#close-shift').waitFor();
 }
 
-const legacySteps = ['meters', 'collections', 'stock', 'deliveries', 'expenses', 'notes', 'review'];
-const tillSteps = ['meters', 'collections', 'stock', 'deliveries', 'till', 'notes', 'review'];
+const legacySteps = ['meters', 'collections', 'expenses', 'notes', 'review'];
+const tillSteps = ['meters', 'collections', 'till', 'notes', 'review'];
 
 async function managerPage(page, destination) {
   const form = page.locator('#close-shift');
@@ -52,7 +52,7 @@ async function managerPage(page, destination) {
 
 async function managerTool(page, name) {
   const tools = page.locator('#manager-entry-tools');
-  if (await tools.getAttribute('open') === null) await tools.locator('summary').click();
+  if (await tools.getAttribute('open') === null) await tools.locator(':scope > summary').click();
   await tools.getByRole('button', {name, exact:true}).click();
 }
 
@@ -82,14 +82,25 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await resumeShift(page);
   assert.equal(await page.getByLabel('Credit (₹)',{exact:true}).count(),0);assert.equal(await page.getByLabel('Customer / account',{exact:true}).count(),0);
   await managerPage(page, 'review');await page.getByRole('button',{name:'Review entries',exact:true}).click();assert.equal(await page.getByLabel('P-01 closing reading (L)').evaluate(el=>el===document.activeElement),true);
-  await page.getByLabel('P-01 closing reading (L)').fill('110');await page.getByLabel('D-01 closing reading (L)').fill('210');await managerPage(page, 'stock');await page.getByLabel('Petrol left in tank (litres)').fill('8000');
+  await page.getByLabel('P-01 closing reading (L)').fill('110');await page.getByLabel('D-01 closing reading (L)').fill('210');
   await managerPage(page, 'collections');await page.getByLabel('Cash collected (₹)',{exact:true}).fill('500');await page.getByLabel('UPI collected (₹)').fill('1000');await page.getByLabel('Card collected (₹)').fill('468');
   await page.getByRole('button',{name:'Count notes and coins',exact:true}).click();const cash=page.locator('#manager-cash-dialog');await cash.getByLabel('₹200 × quantity',{exact:true}).fill('2');await cash.getByLabel('₹50 × quantity',{exact:true}).fill('1');await cash.getByRole('button',{name:'Use counted total',exact:true}).click();assert.equal(await page.getByLabel('Actual cash counted (₹)',{exact:true}).inputValue(),'450.00');
   await page.getByText('Payment references (optional)',{exact:true}).click();let batches=page.locator('[data-entry-list="payments"]').locator('..');await batches.getByRole('button',{name:'Add entry',exact:true}).click();await batches.getByLabel('Payment method').selectOption('upi');await batches.getByLabel('Amount (₹)',{exact:true}).fill('1000');await batches.getByLabel('Receipt / transaction reference',{exact:true}).fill('UTR-1');assert.equal(await batches.getByLabel('Payment method').locator('option').count(),3);assert.equal(await page.getByLabel('Cash collected (₹)',{exact:true}).inputValue(),'500');assert.equal(await page.getByLabel('UPI collected (₹)').getAttribute('readonly'),'');
-  await managerPage(page, 'deliveries');await page.getByText('Add supplier or delivery slip details (optional)',{exact:true}).click();let section=page.locator('[data-entry-list="deliveries"]').locator('..');await section.getByRole('button',{name:'Add tanker delivery',exact:true}).click();await section.getByLabel('Quantity (L)',{exact:true}).fill('100');await section.getByLabel('Supplier / tanker',{exact:true}).fill('Fuel Supplier');await section.getByLabel('Invoice / challan number',{exact:true}).fill('CH-1');
+  assert.equal(await page.locator('.manager-panel').count(), 5);
+  assert.ok(!await page.getByRole('heading', {name:'Fuel left in the tanks', exact:true}).isVisible());
+  await page.getByText('More actions', {exact:true}).click();
+  await page.getByText('Stock and delivery details (optional)', {exact:true}).click();
+  await page.getByLabel('Petrol left in tank (litres)').fill('8000');
+  await page.getByText('Add supplier or delivery slip details (optional)',{exact:true}).click();let section=page.locator('[data-entry-list="deliveries"]').locator('..');await section.getByRole('button',{name:'Add tanker delivery',exact:true}).click();await section.getByLabel('Quantity (L)',{exact:true}).fill('100');await section.getByLabel('Supplier / tanker',{exact:true}).fill('Fuel Supplier');await section.getByLabel('Invoice / challan number',{exact:true}).fill('CH-1');
   await managerPage(page, 'expenses');await page.getByText('Individual expenses (optional)',{exact:true}).click();section=page.locator('[data-entry-list="expenses"]').locator('..');await section.getByRole('button',{name:'Add entry',exact:true}).click();await section.getByLabel('Amount (₹)',{exact:true}).fill('50');await section.getByLabel('Paid to',{exact:true}).fill('Cleaner');await section.getByLabel('Expense description',{exact:true}).fill('Cleaning');await managerPage(page, 'notes');await page.getByLabel('Shift note (optional)',{exact:true}).fill('Check hose');
   await managerTool(page, 'Save now');await page.locator('#manager-save-status').getByText(/^Saved /).waitFor();
-  page.on('dialog',d=>d.accept());await page.reload();await resumeShift(page);assert.equal(await page.getByLabel('P-01 closing reading (L)').inputValue(),'110');await managerPage(page, 'expenses');assert.equal(await page.getByLabel('Expense description',{exact:true}).inputValue(),'Cleaning');await managerPage(page, 'notes');assert.equal(await page.getByLabel('Shift note (optional)',{exact:true}).inputValue(),'Check hose');
+  await page.evaluate(() => {
+    const stepKey = Object.keys(sessionStorage).find(key => key.endsWith(':step'));
+    sessionStorage.setItem(stepKey, 'deliveries');
+  });
+  page.on('dialog',d=>d.accept());await page.reload();await resumeShift(page);
+  assert.equal(await page.locator('#close-shift').getAttribute('data-step'), 'expenses');
+  assert.equal(await page.getByLabel('P-01 closing reading (L)').inputValue(),'110');assert.equal(await page.getByLabel('Expense description',{exact:true}).inputValue(),'Cleaning');await managerPage(page, 'notes');assert.equal(await page.getByLabel('Shift note (optional)',{exact:true}).inputValue(),'Check hose');
   // Offline edits survive a same-tab refresh/navigation, and reconnect saves them.
   await interceptPost(page, '/api/manager/shifts/1/draft');await page.getByLabel('Shift note (optional)',{exact:true}).fill('Offline note');await managerTool(page, 'Save now');await page.locator('#manager-save-status').getByText(/Saved only on this screen/).waitFor();await restoreFetch(page);await managerTool(page, 'Save now');await page.locator('#manager-save-status').getByText(/^Saved /).waitFor();
   await interceptPost(page, '/api/manager/shifts/1/draft');await page.getByLabel('Shift note (optional)',{exact:true}).fill('Local unsaved note');await managerTool(page, 'Save now');await page.locator('#manager-save-status').getByText(/Saved only on this screen/).waitFor();await page.reload();await resumeShift(page);await managerPage(page, 'notes');assert.equal(await page.getByLabel('Shift note (optional)',{exact:true}).inputValue(),'Local unsaved note');await restoreFetch(page);await managerTool(page, 'Save now');await page.locator('#manager-save-status').getByText(/^Saved /).waitFor();
@@ -118,6 +129,7 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   assert.equal(shift.counted, 45000);
   assert.equal(shift.expenses, 5000);
   assert.equal(shift.entries.deliveries[0].reference, 'CH-1');
+  assert.equal(shift.fuels.Petrol.physical, 8000000);
   assert.equal(shift.shift_note, 'First tab note');
   assert.equal(shift.cash_difference, 0);
 

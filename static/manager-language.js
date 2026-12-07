@@ -136,6 +136,9 @@ Add opening reading|शुरू की रीडिंग भरें|सु�
 Save opening reading|शुरू की रीडिंग सेव करें|सुरुवातीचे रीडिंग जतन करा
 Enter the meter reading before selling fuel|ईंधन बेचने से पहले मीटर रीडिंग भरें|इंधन विकण्याआधी मीटर रीडिंग भरा
 Read the meter now and enter the number before you sell fuel from this nozzle.|इस नोज़ल से तेल देने से पहले मीटर का नंबर भरें।|या नोझलमधून इंधन देण्याआधी मीटरचा आकडा भरा.
+Stock and delivery details (optional)|स्टॉक और टैंकर की जानकारी (वैकल्पिक)|साठा आणि टँकरची माहिती (ऐच्छिक)
+Fuel deliveries|टैंकर से आया ईंधन|टँकरमधून आलेले इंधन
+Enter each delivery once for the station.|स्टेशन के लिए हर टैंकर की जानकारी एक बार भरें।|स्टेशनसाठी प्रत्येक टँकरची माहिती एकदाच भरा.
 Fuel left in the tanks|टैंकों में बचा ईंधन|टाक्यांमध्ये उरलेले इंधन
 (optional)|(ज़रूरी नहीं)|(ऐच्छिक)
 Optional|ज़रूरी नहीं|ऐच्छिक

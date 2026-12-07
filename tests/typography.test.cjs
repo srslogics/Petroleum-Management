@@ -193,7 +193,7 @@ test('typography stays consistent across roles, reports, phone layouts and offli
   await page.locator('.manager-optional summary').filter({hasText:'Payment references'}).click();
   await page.getByRole('button',{name:'Add entry',exact:true}).click();
   await audit('manager-closing');
-  for (const step of ['stock', 'deliveries', 'till', 'notes', 'review']) {
+  for (const step of ['till', 'notes', 'review']) {
     await page.getByRole('button', {name:'Save and next', exact:true}).click();
     await page.locator(`#close-shift[data-step="${step}"]`).waitFor();
     await audit('manager-' + step);
