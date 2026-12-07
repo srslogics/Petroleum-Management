@@ -52,7 +52,7 @@ with Image.new("RGB", (800, 320), "white") as receipt:
     receipt.save(sys.argv[1])
 `, receiptPath]);
   const managerTools = manager.locator('#manager-entry-tools');
-  if (await managerTools.getAttribute('open') === null) await managerTools.locator('summary').click();
+  if (await managerTools.getAttribute('open') === null) await managerTools.locator(':scope > summary').click();
   await manager.getByRole('button', {name:'Read a receipt or delivery slip', exact:true}).click();
   await md.getByLabel('Document type').selectOption('expense');
   const chooser = manager.waitForEvent('filechooser');
@@ -66,10 +66,21 @@ with Image.new("RGB", (800, 320), "white") as receipt:
   await md.waitFor({state:'hidden'});
   assert.match(await manager.getByLabel('Expense description', {exact:true}).inputValue(), /Paid to: Cleaner.*Receipt: RCPT-1/);
   await manager.locator('#close-shift[data-step="expenses"]').waitFor();
-  await managerTools.locator('summary').click();
+  await managerTools.locator(':scope > summary').click();
+  await manager.getByRole('button', {name:'Read a receipt or delivery slip', exact:true}).click();
+  await md.getByLabel('Document type').selectOption('delivery');
+  await md.getByLabel('Paste document text').fill('Supplier: Fuel Co\nChallan: CH-21\nQuantity: 100.50\nDiesel');
+  await md.getByRole('button', {name:'Extract for review', exact:true}).click();
+  await md.getByRole('heading', {name:'Review extracted delivery', exact:true}).waitFor();
+  await md.getByRole('button', {name:'Add to shift draft', exact:true}).click();
+  await md.waitFor({state:'hidden'});
+  const delivery = manager.locator('[data-entry-list="deliveries"]');
+  assert.equal(Number(await delivery.getByLabel('Quantity (L)', {exact:true}).inputValue()), 100.5);
+  await manager.locator('#close-shift[data-step="expenses"]').waitFor();
   await manager.getByRole('button', {name:'Save now', exact:true}).click();
   await manager.locator('#manager-save-status').getByText(/^Saved /).waitFor();
   const active=await (await context.request.get(origin+'/api/manager/shift?mode=personal')).json();assert.equal(active.active.id,2);const draft=await (await context.request.get(origin+'/api/manager/shifts/2/draft')).json();assert.equal(draft.data.entries.expenses[0].amount,'50.00');
+  assert.equal(Number(draft.data.entries.deliveries[0].quantity), 100.5);
   await page.getByRole('button',{name:'Disable',exact:true}).click();const revoked=await context.request.post(endpoint,{headers:{Authorization:'Bearer '+token},data:{rows:[{date:shiftDate,nozzle:'P-01',reading:125}]}});assert.equal(revoked.status(),401);
   assert.deepEqual(errors,[]);
 });
