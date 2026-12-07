@@ -85,10 +85,9 @@ function dailyDisclosure(id, label, body) {
 
 function dailyNozzleTable(label, nozzles) {
   return reportTable(label,
-    [["Nozzle"], ["Fuel"], ["Opening reading", true], ["Closing reading", true], ["Litres sold", true], ["Testing fuel (L)", true]],
+    [["Nozzle"], ["Fuel"], ["Opening reading", true], ["Closing reading", true], ["Litres sold", true]],
     nozzles.map(nozzle => [
       safe(nozzle.code), managerFuelTag(nozzle.fuel), volume(nozzle.opening), volume(nozzle.closing), volume(nozzle.litres),
-      volume(nozzle.testing_fuel || 0),
     ]));
 }
 
@@ -122,7 +121,7 @@ function dailyShiftDetails(shift) {
       <span class="daily-shift-figure"><small>Metered sales</small><strong>${money(shift.sales)}</strong><small>${volume(shift.litres)} sold</small></span>
       <span class="daily-shift-figure"><small>Cash difference</small><strong class="${shift.cash_difference ? "discrepancy" : ""}">${money(shift.cash_difference)}</strong></span>`,
     `<p class="daily-shift-time">Opened ${timestamp(shift.opened_at)} · Submitted ${timestamp(shift.submitted_at)}</p>
-    ${shift.testing_fuel ? `<p><strong>Testing fuel</strong> · ${volume(shift.testing_fuel)}</p>` : ""}
+    ${shift.testing_fuel ? `<p><strong>Testing fuel</strong> · ${fuelNames.map(fuel => fuel + " " + volume(shift.fuels[fuel].testing_fuel || 0)).join(" · ")}</p>` : ""}
     <div class="daily-shift-breakdown">
       <div><h3>Fuel sold</h3>${reportValues(fuelNames.map(fuel => {
         const entry = shift.fuels[fuel];
@@ -298,19 +297,20 @@ function dailyCsv(data) {
     ["Shift", "Manager", "Opened (IST)", "Submitted (IST)", "Metered sales (INR)", "Cash (INR)", "UPI (INR)",
       "Card (INR)", "Credit (INR)", "Expenses (INR)", "Cash difference (INR)", "Receipts plus credit minus sales (INR)",
       "Reviewed by", "Reviewed at (IST)", "Expense note", "Review note", "Expected cash (INR)", "Counted cash (INR)",
-      "Scheduled shift", ...fleet.map(([, label]) => label + " (INR)")],
+      "Scheduled shift", ...fleet.map(([, label]) => label + " (INR)"), ...fuelNames.map(fuel => fuel + " testing fuel (L)")],
     ...data.shifts.map(shift => [shift.id, shift.submitter, shift.opened_at, shift.submitted_at, m(shift.sales),
       ...Object.keys(methodNames).map(method => m(shift.payments[method])),
       m(shift.expenses), m(shift.cash_difference), m(shift.collection_difference), shift.reviewer,
       shift.reviewed_at, shift.expense_note, shift.review_note, m(shift.expected), m(shift.counted),
-      managerShiftLabel(shift.shift_slot), ...fleet.map(([method]) => m(shift.fleet_payments?.[method] || 0))]), [],
-    ["Nozzle", "Fuel", "Opening (L)", "Closing (L)", "Sold (L)", "Testing fuel (L)"],
-    ...data.nozzles.map(nozzle => [nozzle.code, nozzle.fuel, l(nozzle.opening), l(nozzle.closing), l(nozzle.litres), l(nozzle.testing_fuel || 0)]),
+      managerShiftLabel(shift.shift_slot), ...fleet.map(([method]) => m(shift.fleet_payments?.[method] || 0)),
+      ...fuelNames.map(fuel => l(shift.fuels[fuel].testing_fuel || 0))]), [],
+    ["Nozzle", "Fuel", "Opening (L)", "Closing (L)", "Sold (L)"],
+    ...data.nozzles.map(nozzle => [nozzle.code, nozzle.fuel, l(nozzle.opening), l(nozzle.closing), l(nozzle.litres)]),
   ];
   const meters = data.shifts.flatMap(shift => nozzlesByMachine(shift.nozzles).flatMap(({name, rows}) =>
     rows.map(nozzle => [shift.id, managerShiftLabel(shift.shift_slot), name || "Unassigned", nozzle.code, nozzle.fuel,
-      l(nozzle.opening), l(nozzle.closing), l(nozzle.litres), l(nozzle.testing_fuel || 0)])));
-  if (meters.length) rows.push([], ["Shift record", "Scheduled shift", "Machine", "Nozzle", "Fuel", "Opening (L)", "Closing (L)", "Sold (L)", "Testing fuel (L)"], ...meters);
+      l(nozzle.opening), l(nozzle.closing), l(nozzle.litres)])));
+  if (meters.length) rows.push([], ["Shift record", "Scheduled shift", "Machine", "Nozzle", "Fuel", "Opening (L)", "Closing (L)", "Sold (L)"], ...meters);
   const tillRows = data.shifts.flatMap(shift => (shift.tills || []).map(drawer => [shift.id, drawer.manager,
     ...tillMoneyFields.map(([key]) => m(drawer[key]))]));
   if (tillRows.length) rows.push([], ["Shift", "Till manager", ...tillMoneyFields.map(([, label]) => label + " (INR)")], ...tillRows);
