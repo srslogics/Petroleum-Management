@@ -234,12 +234,13 @@ function bindManagerOpeningStock(day) {
   const display = stock => {
     if (!body.isConnected) return;
     const values = stock.amounts;
+    const lockMessage = values ? '<p class="quiet">Opening stock is locked.</p>' : "";
     body.innerHTML = `<p class="quiet">${businessDay(stock.date)}</p>
       ${values ? `<dl class="key-values">${fuelNames.map(fuel => `<div><dt>${managerFuelName(fuel)}</dt><dd>${volume(values[fuel])}</dd></div>`).join("")}</dl>`
         : '<p>Opening stock has not been entered.</p>'}
-      ${stock.locked ? '<p class="quiet">Opening stock is locked.</p>' :
+      ${stock.locked ? lockMessage :
         `<button id="edit-manager-opening-stock" type="button" class="secondary">${values ? "Edit opening stock" : "Enter opening stock"}</button>
-          ${values ? `<small>${3 - stock.version} edits left today</small>` : ""}`}`;
+          ${values ? `<small>${3 - stock.version} edits left</small>` : ""}`}`;
     if (stock.locked) return;
     listen("edit-manager-opening-stock", async () => {
       const latest = await load();

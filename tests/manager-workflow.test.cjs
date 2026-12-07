@@ -73,7 +73,7 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await stockForm.getByLabel('Petrol opening stock (L)').fill('1500.25');
   await stockForm.getByLabel('Diesel opening stock (L)').fill('2000');
   await stockForm.getByRole('button', {name:'Save daily opening stock',exact:true}).click();
-  await openingStock.getByText('2 edits left today',{exact:true}).waitFor();
+  await openingStock.getByText('2 edits left',{exact:true}).waitFor();
   // An existing shift stays on the previous cash workflow until it is submitted.
   assert.equal((await context.request.post(origin + '/api/manager/shift', {
     data:{openings:{1:'100',2:'200'}},

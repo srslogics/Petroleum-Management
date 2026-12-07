@@ -1242,36 +1242,44 @@ def daily_stock_query(sid, day):
     return ("SELECT petrol, diesel, version FROM daily_opening_stock WHERE station_id = ? AND business_date = ?", (sid, day))
 
 
-def daily_stock_public(row, day, today):
+def daily_stock_public(row, day, *, editable):
     version = row["version"] if row else 0
-    return {"date": day, "version": version, "locked": day != today or version >= 3,
+    return {"date": day, "version": version, "locked": not editable or version >= 3,
             "amounts": {"Petrol": row["petrol"], "Diesel": row["diesel"]} if row else None}
 
 
-def manager_daily_stock(db, sid, day, body=None):
+def manager_stock_date_is_editable(db, user, day):
+    if day == now()[:10]:
+        return True
+    active = manager_active_shift(db, user["station_id"], user["id"])
+    return active is not None and active["business_date"] == day
+
+
+def manager_daily_stock(db, user, day, body=None):
+    sid = user["station_id"]
     if body is None:
-        return daily_stock_public(db.execute(*daily_stock_query(sid, day)).fetchone(), day, now()[:10])
+        row = db.execute(*daily_stock_query(sid, day)).fetchone()
+        return daily_stock_public(row, day, editable=manager_stock_date_is_editable(db, user, day))
     values = mapping(body, "opening stock", ("Petrol", "Diesel", "date", "version"))
     petrol, diesel = (number(values.get(fuel), 3, f"{fuel} opening stock") for fuel in FUELS)
     with transaction(db, immediate=True):
-        today = now()[:10]
-        if day != today:
-            fail("Opening stock can only be edited on its date. Reload for today's stock.", 409)
+        if not manager_stock_date_is_editable(db, user, day):
+            fail("You can enter opening stock for today or for your open shift.", 409)
         row = db.execute(*daily_stock_query(sid, day)).fetchone()
-        current = daily_stock_public(row, day, today)
+        current = daily_stock_public(row, day, editable=True)
         if type(values.get("version")) is not int:
             fail("Reload the opening stock before saving.", 409)
         if row and (row["petrol"], row["diesel"]) == (petrol, diesel):
             return current
         if current["locked"]:
-            fail("Opening stock is locked for today.", 409)
+            fail("Opening stock is locked.", 409)
         if values["version"] != current["version"]:
             fail("Someone changed the opening stock. Reopen it to see the latest numbers.", 409)
         db.execute("""INSERT INTO daily_opening_stock(station_id, business_date, petrol, diesel, version)
                       VALUES (?, ?, ?, ?, 1) ON CONFLICT(station_id, business_date)
                       DO UPDATE SET petrol = excluded.petrol, diesel = excluded.diesel, version = daily_opening_stock.version + 1""",
                    (sid, day, petrol, diesel))
-        return daily_stock_public(db.execute(*daily_stock_query(sid, day)).fetchone(), day, today)
+        return daily_stock_public(db.execute(*daily_stock_query(sid, day)).fetchone(), day, editable=True)
 
 
 def daily_owner_report(db, sid, selected, *, in_write=False):
@@ -1360,7 +1368,7 @@ def daily_owner_report(db, sid, selected, *, in_write=False):
     accounted = sum(payments.values()) + sum(fleet.values())
     return {
         "date": selected, "payments": payments, "fleet_payments": fleet, "till": till, "fuels": fuels, "shifts": shifts,
-        "recorded_opening_stock": daily_stock_public(daily_stock[0] if daily_stock else None, selected, now()[:10]),
+        "recorded_opening_stock": daily_stock_public(daily_stock[0] if daily_stock else None, selected, editable=selected == now()[:10]),
         "testing_fuel": sum(fuel["testing_fuel"] for fuel in fuels.values()),
         "nozzles": list(nozzles.values()), "sales": sales, "litres": sum(fuel["litres"] for fuel in fuels.values()),
         "receipts": accounted - payments["credit"], "accounted": accounted, "sales_difference": accounted - sales,
@@ -2400,7 +2408,7 @@ class Request:
             if route == "/daily-opening-stock" and method in ("GET", "POST"):
                 day = (parse_qs(self.environ.get("QUERY_STRING", "")).get("date", [now()[:10]])[0]
                        if method == "GET" else data.get("date"))
-                return manager_daily_stock(db, user["station_id"], business_date(day), data if method == "POST" else None)
+                return manager_daily_stock(db, user, business_date(day), data if method == "POST" else None)
             if method == "GET" and route == "/past-shifts":
                 day = parse_qs(self.environ.get("QUERY_STRING", ""), keep_blank_values=True).get("date", [now()[:10]])[0]
                 return manager_past_shifts(db, user, business_date(day))

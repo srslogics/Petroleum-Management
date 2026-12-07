@@ -354,6 +354,32 @@ class OwnerControlsTest(unittest.TestCase):
         self.assertEqual(self.call(path, first | {'date': '2026-11-23'})['version'], 1)
         self.assertTrue(self.call(path + '?date=2026-11-22')['locked'])
 
+    def test_manager_can_record_opening_stock_for_an_open_shift_after_midnight(self):
+        active = self.call('/api/manager/shift', {'openings': {'1': 100, '2': 200}})
+        day = active['business_date']
+        path = '/api/manager/daily-opening-stock'
+        previous = f'{path}?date={day}'
+        first = {'date': day, 'version': 0, 'Petrol': '8000', 'Diesel': '9000'}
+        credentials = {'identifier': '9000000003', 'password': 'AnotherManagerPass!'}
+        self.call('/api/owner/managers', {'name': 'Other Manager', 'phone': credentials['identifier'],
+                                         'password': credentials['password']})
+        other = Browser(self.app)
+        self.assertEqual(other.request('/api/manager/login', credentials)[0], 200)
+
+        self.now.return_value = "2026-11-23T00:00:00+05:30"
+        self.assertEqual(self.call(previous), {'date': day, 'version': 0, 'locked': False, 'amounts': None})
+        self.assertEqual(other.request(path, first)[0], 409)
+        self.assertEqual(self.call(path, first)['version'], 1)
+        self.assertEqual(self.call(path, first | {'version': 1, 'Petrol': '8100'})['version'], 2)
+        self.assertIsNone(self.call(path)['amounts'])
+        report = self.call(f'/api/owner/daily-report?date={day}')
+        self.assertEqual(report['recorded_opening_stock']['amounts'], {'Petrol': 8100000, 'Diesel': 9000000})
+
+        self.call(f"/api/owner/shifts/{active['id']}/submit",
+                  {'closings': {'1': 110, '2': 210}, 'collections': {'cash': 0}, 'counted': 0})
+        self.assertTrue(self.call(previous)['locked'])
+        self.call(path, first | {'version': 2, 'Diesel': '9100'}, status=409)
+
     def test_manager_disable_reset_edit_and_session_revocation(self):
         manager = self.call('/api/owner/managers')[0]
         route = '/api/owner/managers/' + str(manager['id'])
