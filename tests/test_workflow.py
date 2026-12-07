@@ -769,7 +769,7 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(response["till"], {"opening_cash": 0, "expenses": 5000, "expected": 145000, "counted": 145000,
                                            "cash_difference": 0, "shortage": 1000, "overage": 1000})
         self.assertEqual(response["nozzles"][0], {
-            "code": "P-01", "fuel": "Petrol", "opening": 100000, "closing": 120000, "litres": 20000,
+            "code": "P-01", "fuel": "Petrol", "opening": 100000, "closing": 120000, "litres": 20000, "testing_fuel": 0,
         })
         petrol = response["fuels"]["Petrol"]
         self.assertEqual((petrol["opening_stock"], petrol["delivery"], petrol["closing_stock"]),
