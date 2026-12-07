@@ -71,7 +71,6 @@ function dailyReconciliation(data) {
         ["Cash counted", money(till.counted), "total"],
         ["Cash shortages", money(till.shortage), till.shortage > 0],
         ["Cash overages", money(till.overage), till.overage > 0],
-        ["Net difference (counted − expected)", money(till.cash_difference), till.cash_difference !== 0],
       ])}
     </section>
   </div>`;
