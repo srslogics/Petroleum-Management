@@ -150,15 +150,15 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
 
   await owner.getByRole('button', {name:'Refresh report'}).click();
   await owner.locator('#daily-shift-1 > summary').waitFor();
-  const fuelSales = owner.getByRole('region', {name:'Metered fuel sales', exact:true});
-  await fuelSales.getByText('₹1,968.00', {exact:true}).waitFor();
-  await fuelSales.getByText('10 L × ₹104.50/L', {exact:true}).waitFor();
-  await fuelSales.getByText('₹1,045.00', {exact:true}).waitFor();
-  await fuelSales.getByText('10 L × ₹92.30/L', {exact:true}).waitFor();
-  await fuelSales.getByText('₹923.00', {exact:true}).waitFor();
+  const fuelSales = owner.getByRole('region', {name:'Actual fuel sales', exact:true});
+  await fuelSales.getByText('₹1,607.49', {exact:true}).waitFor();
+  await fuelSales.getByText('7.875 L × ₹104.50/L', {exact:true}).waitFor();
+  await fuelSales.getByText('₹822.94', {exact:true}).waitFor();
+  await fuelSales.getByText('8.5 L × ₹92.30/L', {exact:true}).waitFor();
+  await fuelSales.getByText('₹784.55', {exact:true}).waitFor();
   const daily = await (await ownerContext.request.get(origin + '/api/owner/daily-report?date=' + shift.business_date)).json();
-  assert.equal(daily.sales, 196800);
-  assert.equal(daily.litres, 20000);
+  assert.equal(daily.sales, 160749);
+  assert.equal(daily.litres, 16375);
   assert.equal(daily.testing_fuel, 3625);
   await owner.getByText('Petrol 2.125 L · Diesel 1.5 L', {exact:true}).waitFor();
   await owner.getByRole('region', {name:'Daily opening stock'}).getByText('1,500.25 L',{exact:true}).waitFor();
@@ -170,12 +170,14 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await owner.getByRole('button', {name:'Share via WhatsApp'}).click();
   const share = owner.getByRole('dialog', {name:'Send with WhatsApp'});
   const message = await share.getByLabel('Message', {exact:true}).inputValue();
-  assert.match(message, /Metered fuel sales: ₹1,968\.00 · 20 L/);
+  assert.match(message, /Actual fuel sales: ₹1,607\.49 · 16\.375 L/);
   assert.match(message, /Cash counted: ₹450\.00 · Cash difference: ₹0\.00/);
   assert.ok(!message.includes('First tab note'));
   await share.getByRole('button', {name:'Close dialog'}).click();
 
   await owner.locator('#daily-shift-1 > summary').click();
+  await owner.locator('#daily-shift-1').getByText('7.875 L × ₹104.50/L · ₹822.94', {exact:true}).waitFor();
+  await owner.locator('#daily-shift-1').getByText('8.5 L × ₹92.30/L · ₹784.55', {exact:true}).waitFor();
   await owner.getByRole('button', {name:'Open shift #1 report', exact:true}).click();
   await owner.getByLabel('Review note').fill('Matched shift records');
   await owner.getByRole('button', {name:'Mark as reviewed'}).click();
@@ -189,7 +191,7 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   assert.equal(download.suggestedFilename(), 'tuljai-petroleum-daily-' + shift.business_date + '.csv');
   const csv = await readFile(await download.path(), 'utf8');
   for (const line of [
-    '"Metered sales (INR)","1968"',
+    '"Actual sales (INR)","1607.49"',
     '"UPI (INR)","1000"',
     '"CH-1"',
     '"UTR-1"',

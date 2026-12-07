@@ -27,17 +27,19 @@ function openDailyReport() {
 function dailyFuelSales(data) {
   return `<section class="ledger-section daily-sales" aria-labelledby="day-sales-heading">
     <div class="daily-sales-total">
-      <h2 id="day-sales-heading">Metered fuel sales</h2>
+      <h2 id="day-sales-heading">Actual fuel sales</h2>
       <strong>${money(data.sales)}</strong>
     </div>
+    <p>Actual litres sold = meter litres minus testing litres.</p>
     <div class="daily-sales-fuels">${fuelNames.map(fuel => {
-      const { litres, sales, rates } = data.fuels[fuel];
+      const { litres, sales, rates, testing_fuel } = data.fuels[fuel];
       const calculation = rates.length === 1
         ? `${volume(litres)} × ${money(rates[0])}/L`
         : `${volume(litres)} sold`;
       return `<div class="daily-sales-fuel">
         <h3>${fuelTag(fuel)}</h3>
         <p>${calculation}</p>
+        ${testing_fuel ? `<p>Testing fuel ${volume(testing_fuel)}</p>` : ""}
         ${rates.length > 1 ? `<p>Rates used: ${rates.map(rate => money(rate) + "/L").join(", ")}</p>` : ""}
         <strong>${money(sales)}</strong>
       </div>`;
@@ -57,8 +59,8 @@ function dailyReconciliation(data) {
         ["Payments received", money(data.receipts), "total"],
         ["Credit sales", money(payments.credit)],
         ["Payments plus credit", money(data.accounted)],
-        ["Metered fuel sales", money(data.sales)],
-        ["Difference against metered sales", money(data.sales_difference), data.sales_difference !== 0],
+        ["Actual fuel sales", money(data.sales)],
+        ["Payments plus credit minus actual sales", money(data.sales_difference), data.sales_difference !== 0],
       ])}
     </section>
     <section class="ledger-section" aria-labelledby="day-cash-heading">
@@ -85,7 +87,7 @@ function dailyDisclosure(id, label, body) {
 
 function dailyNozzleTable(label, nozzles) {
   return reportTable(label,
-    [["Nozzle"], ["Fuel"], ["Opening reading", true], ["Closing reading", true], ["Litres sold", true]],
+    [["Nozzle"], ["Fuel"], ["Opening reading", true], ["Closing reading", true], ["Meter litres", true]],
     nozzles.map(nozzle => [
       safe(nozzle.code), managerFuelTag(nozzle.fuel), volume(nozzle.opening), volume(nozzle.closing), volume(nozzle.litres),
     ]));
@@ -118,10 +120,12 @@ function dailyShiftDetails(shift) {
   return dailyDisclosure(key, `<span class="daily-shift-name"><strong>${slot}</strong>
       <small>${safe(shift.submitter)} · ${reviewStatus(shift)}</small>
       ${shift.pending_manager_edits ? moneyBadge("Manager edits to review", "warning") : ""}</span>
-      <span class="daily-shift-figure"><small>Metered sales</small><strong>${money(shift.sales)}</strong><small>${volume(shift.litres)} sold</small></span>
+      <span class="daily-shift-figure"><small>Actual sales</small><strong>${money(shift.sales)}</strong><small>${volume(shift.litres)} sold</small></span>
       <span class="daily-shift-figure"><small>Cash difference</small><strong class="${shift.cash_difference ? "discrepancy" : ""}">${money(shift.cash_difference)}</strong></span>`,
     `<p class="daily-shift-time">Opened ${timestamp(shift.opened_at)} · Submitted ${timestamp(shift.submitted_at)}</p>
     ${shift.testing_fuel ? `<p><strong>Testing fuel</strong> · ${fuelNames.map(fuel => fuel + " " + volume(shift.fuels[fuel].testing_fuel || 0)).join(" · ")}</p>` : ""}
+    ${fuelNames.filter(fuel => shift.fuels[fuel].testing_fuel > shift.fuels[fuel].meter_litres).map(fuel =>
+      `<p class="discrepancy">Check ${fuel.toLowerCase()} testing litres. They exceed the meter litres for this shift.</p>`).join("")}
     <div class="daily-shift-breakdown">
       <div><h3>Fuel sold</h3>${reportValues(fuelNames.map(fuel => {
         const entry = shift.fuels[fuel];
@@ -131,7 +135,7 @@ function dailyShiftDetails(shift) {
         ...Object.entries(methodNames).map(([method, label]) => [label, money(shift.payments[method])]),
         ...fleet.map(([method, amount]) => [fleetMethods[method], money(amount)]),
         ["Payments received", money(receipts), "total"],
-        ["Difference against metered sales", money(shift.collection_difference), shift.collection_difference !== 0],
+        ["Payments plus credit minus actual sales", money(shift.collection_difference), shift.collection_difference !== 0],
       ])}</div>
       <div><h3>Cash at close</h3>${reportValues([
         ["Opening cash", money(shift.opening_cash)], ["Cash collected", money(shift.payments.cash)],
@@ -212,18 +216,18 @@ function showDailyReport(data) {
   </section>
   <section class="ledger-section">
     <header class="section-head"><div><h2 id="day-stock-heading">Fuel stock movements</h2><p>Stock balances are calculated from submitted shifts. Physical variance is measured against book stock at the reading’s shift.</p></div></header>
-    ${reportTable("day-stock-heading", [["Fuel"], ["Opening stock", true], ["Delivered", true], ["Sold", true], ["Closing book stock", true], ["Physical reading", true], ["Physical − book", true]],
+    ${reportTable("day-stock-heading", [["Fuel"], ["Opening stock", true], ["Delivered", true], ["Meter litres", true], ["Closing book stock", true], ["Physical reading", true], ["Physical − book", true]],
       fuelNames.map(fuel => {
         const row = data.fuels[fuel];
         const reading = row.physical;
-        return [fuelTag(fuel), volume(row.opening_stock), volume(row.delivery), volume(row.litres), volume(row.closing_stock),
+        return [fuelTag(fuel), volume(row.opening_stock), volume(row.delivery), volume(row.meter_litres), volume(row.closing_stock),
           reading ? `${volume(reading.litres)}<small>Shift #${reading.shift_id}</small>` : "No reading",
           reading ? `<span class="${reading.difference ? "discrepancy" : ""}">${volume(reading.difference)}</span>` : "—"];
       }))}
   </section>
   ${data.nozzles.length ? `<section class="ledger-section">
     ${dailyDisclosure("day-meters", "Daily nozzle totals",
-      `<p>First opening reading, last closing reading, and litres sold for the day.</p>
+      `<p>First opening reading, last closing reading, and total meter litres for the day.</p>
       ${dailyNozzleTable("day-meters-label", data.nozzles)}`)}
   </section>` : ""}
   </div>`, "daily-report");
@@ -236,7 +240,8 @@ function showDailyReport(data) {
     `${session.station} (${session.station_code}) · Daily report · ${businessDay(data.date)}`,
     shifts.length ? [
       `Submitted shifts: ${shifts.length} (${pending} awaiting review)`,
-      `Metered fuel sales: ${money(data.sales)} · ${volume(data.litres)}`,
+      `Actual fuel sales: ${money(data.sales)} · ${volume(data.litres)}`,
+      ...fuelNames.map(fuel => `${fuel}: ${volume(data.fuels[fuel].litres)} sold · ${money(data.fuels[fuel].sales)}`),
       `Payments received: ${money(data.receipts)}`,
       `Cash: ${money(payments.cash)} · UPI: ${money(payments.upi)} · Card: ${money(payments.card)}`,
       ...fleet.map(([method, label]) => `${label}: ${money(data.fleet_payments[method])}`),
@@ -267,7 +272,7 @@ function dailyCsv(data) {
     ["Business date (IST)", data.date], [],
     ["Summary", "Value"], ["Submitted shifts", data.shifts.length],
     ["Awaiting review", data.shifts.filter(shift => !shift.reviewed_at).length],
-    ["Litres sold", l(data.litres)], ["Metered sales (INR)", m(data.sales)],
+    ["Litres sold", l(data.litres)], ["Actual sales (INR)", m(data.sales)],
     ["Testing fuel (L)", l(data.testing_fuel || 0)],
     ...fuelNames.flatMap(fuel => [
       [fuel + " testing fuel (L)", l(data.fuels[fuel].testing_fuel || 0)],
@@ -278,39 +283,43 @@ function dailyCsv(data) {
     ["Card (INR)", m(data.payments.card)], ["Credit sales (INR)", m(data.payments.credit)],
     ...fleet.map(([method, label]) => [label + " (INR)", m(data.fleet_payments[method])]),
     ["Receipts excluding credit (INR)", m(data.receipts)], ["Receipts plus credit (INR)", m(data.accounted)],
-    ["Receipts plus credit minus metered sales (INR)", m(data.sales_difference)],
+    ["Receipts plus credit minus actual sales (INR)", m(data.sales_difference)],
     ["Opening cash (INR)", m(data.till.opening_cash ?? 0)],
     ["Till expenses (INR)", m(data.till.expenses)], ["Expected cash (INR)", m(data.till.expected)],
     ["Counted cash (INR)", m(data.till.counted)], ["Net cash difference (INR)", m(data.till.cash_difference)],
     ["Cash shortages (INR)", m(data.till.shortage)], ["Cash overages (INR)", m(data.till.overage)], [],
-    ["Fuel", "Litres sold", "Sales (INR)", "Rates (INR/L)", "Opening stock (L)", "Deliveries (L)",
+    ["Fuel", "Litres sold", "Sales (INR)", "Rates (INR/L)", "Meter litres (L)", "Opening stock (L)", "Deliveries (L)",
       "Closing book stock (L)", "Physical reading (L)", "Reading shift", "Shift submitted (IST)",
       "Book stock at reading (L)", "Physical minus book (L)"],
     ...fuelNames.map(fuel => {
       const row = data.fuels[fuel];
       const reading = row.physical;
       return [fuel, l(row.litres), m(row.sales), row.rates.map(rate => m(rate).toFixed(2)).join(" / "),
-        l(row.opening_stock), l(row.delivery), l(row.closing_stock),
+        l(row.meter_litres), l(row.opening_stock), l(row.delivery), l(row.closing_stock),
         ...(reading ? [l(reading.litres), reading.shift_id, reading.submitted_at, l(reading.book_at_reading), l(reading.difference)]
           : ["", "", "", "", ""])];
     }), [],
-    ["Shift", "Manager", "Opened (IST)", "Submitted (IST)", "Metered sales (INR)", "Cash (INR)", "UPI (INR)",
+    ["Shift", "Manager", "Opened (IST)", "Submitted (IST)", "Actual sales (INR)", "Cash (INR)", "UPI (INR)",
       "Card (INR)", "Credit (INR)", "Expenses (INR)", "Cash difference (INR)", "Receipts plus credit minus sales (INR)",
       "Reviewed by", "Reviewed at (IST)", "Expense note", "Review note", "Expected cash (INR)", "Counted cash (INR)",
-      "Scheduled shift", ...fleet.map(([, label]) => label + " (INR)"), ...fuelNames.map(fuel => fuel + " testing fuel (L)")],
+      "Scheduled shift", ...fleet.map(([, label]) => label + " (INR)"),
+      ...fuelNames.flatMap(fuel => [fuel + " testing fuel (L)", fuel + " sold (L)", fuel + " actual sales (INR)"])],
     ...data.shifts.map(shift => [shift.id, shift.submitter, shift.opened_at, shift.submitted_at, m(shift.sales),
       ...Object.keys(methodNames).map(method => m(shift.payments[method])),
       m(shift.expenses), m(shift.cash_difference), m(shift.collection_difference), shift.reviewer,
       shift.reviewed_at, shift.expense_note, shift.review_note, m(shift.expected), m(shift.counted),
       managerShiftLabel(shift.shift_slot), ...fleet.map(([method]) => m(shift.fleet_payments?.[method] || 0)),
-      ...fuelNames.map(fuel => l(shift.fuels[fuel].testing_fuel || 0))]), [],
-    ["Nozzle", "Fuel", "Opening (L)", "Closing (L)", "Sold (L)"],
+      ...fuelNames.flatMap(fuel => {
+        const entry = shift.fuels[fuel];
+        return [l(entry.testing_fuel), l(entry.litres), m(entry.sales)];
+      })]), [],
+    ["Nozzle", "Fuel", "Opening (L)", "Closing (L)", "Meter litres (L)"],
     ...data.nozzles.map(nozzle => [nozzle.code, nozzle.fuel, l(nozzle.opening), l(nozzle.closing), l(nozzle.litres)]),
   ];
   const meters = data.shifts.flatMap(shift => nozzlesByMachine(shift.nozzles).flatMap(({name, rows}) =>
     rows.map(nozzle => [shift.id, managerShiftLabel(shift.shift_slot), name || "Unassigned", nozzle.code, nozzle.fuel,
       l(nozzle.opening), l(nozzle.closing), l(nozzle.litres)])));
-  if (meters.length) rows.push([], ["Shift record", "Scheduled shift", "Machine", "Nozzle", "Fuel", "Opening (L)", "Closing (L)", "Sold (L)"], ...meters);
+  if (meters.length) rows.push([], ["Shift record", "Scheduled shift", "Machine", "Nozzle", "Fuel", "Opening (L)", "Closing (L)", "Meter litres (L)"], ...meters);
   const tillRows = data.shifts.flatMap(shift => (shift.tills || []).map(drawer => [shift.id, drawer.manager,
     ...tillMoneyFields.map(([key]) => m(drawer[key]))]));
   if (tillRows.length) rows.push([], ["Shift", "Till manager", ...tillMoneyFields.map(([, label]) => label + " (INR)")], ...tillRows);

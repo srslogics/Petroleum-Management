@@ -801,6 +801,31 @@ class WorkflowTest(unittest.TestCase):
         self.expect(400, "/api/owner/daily-report?date=2026-11-31")
         self.expect(404, "/api/manager/daily-report")
 
+    def test_actual_daily_sales_use_each_fuels_testing_and_shift_rate(self):
+        self.login()
+        first = self.expect(200, "/api/manager/shift", {"openings": {"1": 100, "2": 200}})
+        self.expect(200, f"/api/manager/shifts/{first['id']}/submit", {
+            "closings": {"1": 110, "2": 210}, "testing_fuel": {"1": "1.125", "2": "1.5"},
+            "collections": {"cash": 0, "upi": 2000}, "counted": 0,
+        })
+        self.expect(200, "/api/owner/settings", {"rates": {"Petrol": "110", "Diesel": "100"}})
+        second = self.expect(200, "/api/manager/shift", {})
+        self.expect(200, f"/api/manager/shifts/{second['id']}/submit", {
+            "closings": {"1": 120, "2": 220}, "testing_fuel": {"Petrol": "2.125", "Diesel": "11"},
+            "collections": {"cash": 0}, "counted": 0,
+        })
+        report = self.expect(200, "/api/owner/daily-report")
+        self.assertEqual((report["litres"], report["sales"], report["sales_difference"]), (25250, 257824, -57824))
+        petrol, diesel = (report["fuels"][fuel] for fuel in ("Petrol", "Diesel"))
+        self.assertEqual((petrol["meter_litres"], petrol["litres"], petrol["sales"]), (20000, 16750, 179369))
+        self.assertEqual((diesel["meter_litres"], diesel["litres"], diesel["sales"]), (20000, 8500, 78455))
+        self.assertEqual(petrol["closing_stock"], petrol["opening_stock"] - 20000)
+        self.assertEqual(report["nozzles"][0]["litres"], 20000)
+        first_detail, second_detail = report["shifts"]
+        self.assertEqual((first_detail["sales"], first_detail["collection_difference"]), (171199, 28801))
+        self.assertEqual((second_detail["sales"], second_detail["collection_difference"]), (86625, -86625))
+        self.assertEqual(second_detail["fuels"]["Diesel"]["litres"], 0)
+
     def test_original_email_accounts_survive_schema_update(self):
         with closing(open_db(self.database)) as db:
             db.execute("ALTER TABLE users RENAME COLUMN login_id TO email")

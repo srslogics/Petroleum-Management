@@ -920,6 +920,10 @@ def save_shift_credit(db, user, body, credit_id=None):
     return {"ok": True}
 
 
+def fuel_sales_amount(litres, rate):
+    return int((Decimal(litres) * rate / 1000).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
 def shift_testing_litres(report, fuel):
     recorded = report["fuels"][fuel].get("testing_fuel")
     if recorded is not None:
@@ -1039,7 +1043,7 @@ def submit_shift(db, user, shift_id, body, *, revision=False, from_draft=False, 
         fuels = {}
         for fuel in FUELS:
             rate = draft["rates"][fuel]
-            sales = int((Decimal(litres[fuel]) * rate / 1000).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+            sales = fuel_sales_amount(litres[fuel], rate)
             delivered = [entry["quantity"] for entry in entries["deliveries"] if entry["fuel"] == fuel]
             fuels[fuel] = {
                 "litres": litres[fuel], "rate": rate, "sales": sales,
@@ -1326,7 +1330,8 @@ def daily_owner_report(db, sid, selected, *, in_write=False):
     prior = prior_rows[0]
     fuels = {
         fuel: {"opening_stock": opening[fuel] + prior[fuel], "litres": 0, "sales": 0,
-               "delivery": 0, "testing_fuel": 0, "rates": [], "closing_stock": opening[fuel] + prior[fuel], "physical": None}
+               "delivery": 0, "meter_litres": 0, "testing_fuel": 0, "rates": [],
+               "closing_stock": opening[fuel] + prior[fuel], "physical": None}
         for fuel in FUELS
     }
     payments = dict.fromkeys(METHODS, 0)
@@ -1347,15 +1352,21 @@ def daily_owner_report(db, sid, selected, *, in_write=False):
             variance = drawer["cash_difference"]
             till["shortage"] += max(0, -variance)
             till["overage"] += max(0, variance)
-        testing = {fuel: shift_testing_litres(payload, fuel) for fuel in FUELS}
+        shift_fuels = {}
         for fuel, summary in fuels.items():
             entry = payload["fuels"][fuel]
-            summary["testing_fuel"] += testing[fuel]
-            for field in ("litres", "sales", "delivery"):
-                summary[field] += entry[field]
+            meter_litres = entry["litres"]
+            testing = shift_testing_litres(payload, fuel)
+            sold = max(0, meter_litres - testing)
+            shift_fuels[fuel] = entry | {
+                "litres": sold, "sales": fuel_sales_amount(sold, entry["rate"]),
+                "meter_litres": meter_litres, "testing_fuel": testing,
+            }
+            for field in ("litres", "sales", "delivery", "meter_litres", "testing_fuel"):
+                summary[field] += shift_fuels[fuel][field]
             if entry["rate"] not in summary["rates"]:
                 summary["rates"].append(entry["rate"])
-            summary["closing_stock"] += entry["delivery"] - entry["litres"]
+            summary["closing_stock"] += entry["delivery"] - meter_litres
             if entry.get("physical") is not None:
                 summary["physical"] = {
                     "litres": entry["physical"], "shift_id": row["id"],
@@ -1369,16 +1380,18 @@ def daily_owner_report(db, sid, selected, *, in_write=False):
             meter["closing"] = nozzle["closing"]
             meter["litres"] += nozzle["litres"]
             meter["testing_fuel"] += nozzle.get("testing_fuel", 0)
+        shift_sales = sum(fuel["sales"] for fuel in shift_fuels.values())
         fields = ("id", "opened_at", "submitted_at", "submitter", "reviewed_at", "review_note", "reviewer",
                   "pending_manager_edits")
         shifts.append({key: row[key] for key in fields} | {
-            key: payload[key] for key in ("expenses", "expected", "counted", "cash_difference", "sales", "collection_difference", "expense_note")
-        } | {"payments": {method: payload["collections"].get(method, 0) for method in METHODS},
+            key: payload[key] for key in ("expenses", "expected", "counted", "cash_difference", "expense_note")
+        } | {"sales": shift_sales, "collection_difference": payload["collection_total"] - shift_sales,
+             "payments": {method: payload["collections"].get(method, 0) for method in METHODS},
              "shift_slot": payload.get("shift_slot", shift_slot(row["opened_at"])), "fleet_payments": payload.get("fleet_payments", {}),
              "opening_cash": payload.get("opening_cash", 0), "tills": payload.get("tills", []),
-             "litres": sum(fuel["litres"] for fuel in payload["fuels"].values()),
-             "testing_fuel": sum(testing.values()),
-             "fuels": {fuel: entry | {"testing_fuel": testing[fuel]} for fuel, entry in payload["fuels"].items()}, "nozzles": payload["nozzles"],
+             "litres": sum(fuel["litres"] for fuel in shift_fuels.values()),
+             "testing_fuel": sum(fuel["testing_fuel"] for fuel in shift_fuels.values()),
+             "fuels": shift_fuels, "nozzles": payload["nozzles"],
              "entries": payload.get("entries", {}), "shift_note": payload.get("shift_note", "")})
     sales = sum(fuel["sales"] for fuel in fuels.values())
     accounted = sum(payments.values()) + sum(fleet.values())
