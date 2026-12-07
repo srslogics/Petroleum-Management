@@ -327,6 +327,33 @@ class OwnerControlsTest(unittest.TestCase):
         self.assertEqual(self.call(day_path)['shifts'][0]['pending_manager_edits'], 0)
         self.assertFalse(any(item['kind'] == 'Manager edit' for item in self.state()['exceptions']))
 
+    def test_daily_opening_stock_is_shared_and_locks_after_two_edits(self):
+        path = '/api/manager/daily-opening-stock'
+        self.assertIsNone(self.call(path)['amounts'])
+        first = {'date': '2026-11-22', 'version': 0, 'Petrol': '8000.125', 'Diesel': '9000'}
+        self.assertEqual(self.call(path, first)['version'], 1)
+        self.assertEqual(self.call(path, first)['version'], 1)
+        credentials = {'identifier': '9000000003', 'password': 'AnotherManagerPass!'}
+        self.call('/api/owner/managers', {'name': 'Other Manager', 'phone': credentials['identifier'],
+                                         'password': credentials['password']})
+        other = Browser(self.app)
+        self.assertEqual(other.request('/api/manager/login', credentials)[0], 200)
+        self.assertEqual(other.request(path)[1]['amounts']['Petrol'], 8000125)
+        self.assertEqual(other.request(path, first | {'version': 1, 'Petrol': '8100'})[0], 200)
+        self.call(path, first | {'version': 1, 'Diesel': '9100'}, status=409)
+        locked = self.call(path, first | {'version': 2, 'Petrol': '8100', 'Diesel': '9100'})
+        self.assertEqual((locked['version'], locked['locked']), (3, True))
+        self.call(path, first | {'version': 3, 'Diesel': '9200'}, status=409)
+        report = self.call('/api/owner/daily-report')
+        self.assertEqual(report['recorded_opening_stock']['amounts'], {'Petrol': 8100000, 'Diesel': 9100000})
+        self.assertEqual(report['fuels']['Petrol']['opening_stock'], 8000000)
+        self.now.return_value = "2026-11-23T00:00:00+05:30"
+        self.assertFalse(self.call(path)['locked'])
+        self.assertEqual(self.call(path)['version'], 0)
+        self.call(path, first | {'version': 3, 'Diesel': '9200'}, status=409)
+        self.assertEqual(self.call(path, first | {'date': '2026-11-23'})['version'], 1)
+        self.assertTrue(self.call(path + '?date=2026-11-22')['locked'])
+
     def test_manager_disable_reset_edit_and_session_revocation(self):
         manager = self.call('/api/owner/managers')[0]
         route = '/api/owner/managers/' + str(manager['id'])

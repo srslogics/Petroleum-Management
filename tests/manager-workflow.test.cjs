@@ -67,6 +67,13 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('requestfailed',r=>{if(['script','stylesheet','font'].includes(r.resourceType()))errors.push(r.url());});
   const login=await context.request.post(origin+'/api/manager/login',{data:{email:'manager@demo.local',password:'ManagerDemo123!'}});assert.equal(login.status(),200);
   await page.goto(origin+'/manager');await page.getByRole('heading',{name:'Choose your shift',exact:true}).waitFor();
+  const openingStock = page.getByRole('region', {name:'Daily opening stock'});
+  await openingStock.getByRole('button', {name:'Enter opening stock',exact:true}).click();
+  const stockForm = page.locator('#manager-opening-stock-form');
+  await stockForm.getByLabel('Petrol opening stock (L)').fill('1500.25');
+  await stockForm.getByLabel('Diesel opening stock (L)').fill('2000');
+  await stockForm.getByRole('button', {name:'Save daily opening stock',exact:true}).click();
+  await openingStock.getByText('2 edits left today',{exact:true}).waitFor();
   // An existing shift stays on the previous cash workflow until it is submitted.
   assert.equal((await context.request.post(origin + '/api/manager/shift', {
     data:{openings:{1:'100',2:'200'}},
@@ -80,9 +87,11 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await page.getByRole('button', {name:'Choose your shift', exact:true}).click();
   await page.getByRole('heading', {name:'Choose your shift', exact:true}).waitFor();
   await resumeShift(page);
+  await openingStock.getByText('1,500.25 L',{exact:true}).waitFor();
   assert.equal(await page.getByLabel('Credit (₹)',{exact:true}).count(),0);assert.equal(await page.getByLabel('Customer / account',{exact:true}).count(),0);
   await managerPage(page, 'review');await page.getByRole('button',{name:'Review entries',exact:true}).click();assert.equal(await page.getByLabel('P-01 closing reading (L)').evaluate(el=>el===document.activeElement),true);
   await page.getByLabel('P-01 closing reading (L)').fill('110');await page.getByLabel('D-01 closing reading (L)').fill('210');
+  await page.locator('[name="testing_1"]').fill('2.125');
   await managerPage(page, 'collections');await page.getByLabel('Cash collected (₹)',{exact:true}).fill('500');await page.getByLabel('UPI collected (₹)').fill('1000');await page.getByLabel('Card collected (₹)').fill('468');
   await page.getByRole('button',{name:'Count notes and coins',exact:true}).click();const cash=page.locator('#manager-cash-dialog');await cash.getByLabel('₹200 × quantity',{exact:true}).fill('2');await cash.getByLabel('₹50 × quantity',{exact:true}).fill('1');await cash.getByRole('button',{name:'Use counted total',exact:true}).click();assert.equal(await page.getByLabel('Actual cash counted (₹)',{exact:true}).inputValue(),'450.00');
   await page.getByText('Payment references (optional)',{exact:true}).click();let batches=page.locator('[data-entry-list="payments"]').locator('..');await batches.getByRole('button',{name:'Add entry',exact:true}).click();await batches.getByLabel('Payment method').selectOption('upi');await batches.getByLabel('Amount (₹)',{exact:true}).fill('1000');await batches.getByLabel('Receipt / transaction reference',{exact:true}).fill('UTR-1');assert.equal(await batches.getByLabel('Payment method').locator('option').count(),3);assert.equal(await page.getByLabel('Cash collected (₹)',{exact:true}).inputValue(),'500');assert.equal(await page.getByLabel('UPI collected (₹)').getAttribute('readonly'),'');
@@ -130,6 +139,7 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   assert.equal(shift.expenses, 5000);
   assert.equal(shift.entries.deliveries[0].reference, 'CH-1');
   assert.equal(shift.fuels.Petrol.physical, 8000000);
+  assert.equal(shift.nozzles[0].testing_fuel, 2125);
   assert.equal(shift.shift_note, 'First tab note');
   assert.equal(shift.cash_difference, 0);
 
@@ -144,6 +154,8 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   const daily = await (await ownerContext.request.get(origin + '/api/owner/daily-report?date=' + shift.business_date)).json();
   assert.equal(daily.sales, 196800);
   assert.equal(daily.litres, 20000);
+  assert.equal(daily.testing_fuel, 2125);
+  await owner.getByRole('region', {name:'Daily opening stock'}).getByText('1,500.25 L',{exact:true}).waitFor();
   assert.deepEqual(daily.payments, shift.collections);
   assert.deepEqual(daily.till, {opening_cash:0, expenses:5000, expected:45000, counted:45000, cash_difference:0, shortage:0, overage:0});
   assert.equal(daily.fuels.Petrol.closing_stock, daily.fuels.Petrol.opening_stock + 90000);

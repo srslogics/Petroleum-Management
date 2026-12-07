@@ -65,6 +65,7 @@ function clearManagerDrafts(account) {
 function managerPayload(form,active) {
   const values=fields(form),byFuel=prefix=>Object.fromEntries(fuelNames.map(fuel=>[fuel,values[prefix+fuel]]));
   return {closings:Object.fromEntries(active.nozzles.map(n=>[n.id,values['closing_'+n.id]])),deliveries:byFuel('delivery_'),physical:byFuel('physical_'),
+    testing_fuel:Object.fromEntries(active.nozzles.map(n=>[n.id,values['testing_'+n.id]])),
     collections:Object.fromEntries(Object.keys(managerMethods).map(key=>[key,values[key]])),
     fleet_payments:Object.fromEntries(Object.keys(fleetMethods).map(key=>[key,values[key]])),expenses:values.expenses,counted:values.counted,
     expense_note:values.expense_note,shift_note:values.shift_note,entries:collectEntries(form)};
@@ -125,8 +126,11 @@ function managerMeterRow(nozzle, rates) {
     <div><strong translate="no">${safe(code)}</strong> ${managerFuelTag(fuel)}
       <small>${pending ? "Enter the meter reading before selling fuel" : `Opening ${volume(opening)} · ${money(rates[fuel])} / L`}</small>
       ${pending ? "" : `<small id="sold-${id}">Sold —</small>`}</div>
-    ${pending ? `<input type="hidden" name="closing_${id}"><button type="button" class="secondary" data-opening-nozzle="${id}" aria-label="Add ${safe(code)} opening reading">Add opening reading</button>`
-      : numberField(code + " closing reading (L)", "closing_" + id, {step:"0.001", min:decimal(opening, 1000), required:true})}
+    <div class="card-flow">
+      ${pending ? `<input type="hidden" name="closing_${id}"><input type="hidden" name="testing_${id}"><button type="button" class="secondary" data-opening-nozzle="${id}" aria-label="Add ${safe(code)} opening reading">Add opening reading</button>`
+        : numberField(code + " closing reading (L)", "closing_" + id, {step:"0.001", min:decimal(opening, 1000), required:true})
+          + numberField("Testing fuel (L)", "testing_" + id, {step:"0.001", placeholder:"Optional"})}
+    </div>
   </div>`;
 }
 
@@ -146,6 +150,7 @@ function showManagerNozzleSelection(form, active) {
     const closing = form.elements["closing_" + nozzle.id];
     closing.type = visible && nozzle.opening !== null ? "number" : "hidden";
     closing.required = visible && nozzle.opening !== null;
+    form.elements["testing_" + nozzle.id].type = closing.type;
   }
   for (const group of form.querySelectorAll("[data-machine-nozzles]")) {
     group.hidden = !group.querySelector("[data-meter-row]:not([hidden])");
@@ -182,10 +187,13 @@ function showSavedOpenings(form, active, saved) {
     const latest = saved.nozzles.find(item => item.id === nozzle.id);
     if (latest?.opening == null) continue;
     const closingName = "closing_" + nozzle.id;
+    const testingName = "testing_" + nozzle.id;
     const closing = form.elements[closingName].value;
+    const testing = form.elements[testingName].value;
     Object.assign(nozzle, latest);
     form.querySelector(`[data-meter-row="${nozzle.id}"]`).outerHTML = managerMeterRow(nozzle, active.rates);
     form.elements[closingName].value = closing;
+    form.elements[testingName].value = testing;
   }
   showManagerNozzleSelection(form, active);
   updatePreview(form, active);
@@ -212,6 +220,55 @@ function openActiveNozzle(form, active, nozzle) {
   });
 }
 
+function managerOpeningStockCard() {
+  return `<section id="manager-opening-stock" class="card card-flow manager-opening-stock" aria-labelledby="manager-opening-stock-title">
+    <h2 id="manager-opening-stock-title">Daily opening stock</h2>
+    <div id="manager-opening-stock-body"><p class="quiet">Loading opening stock…</p></div>
+  </section>`;
+}
+
+function bindManagerOpeningStock(day) {
+  const body = document.getElementById("manager-opening-stock-body");
+  const path = "/daily-opening-stock";
+  const load = () => api(day ? path + "?date=" + encodeURIComponent(day) : path);
+  const display = stock => {
+    if (!body.isConnected) return;
+    const values = stock.amounts;
+    body.innerHTML = `<p class="quiet">${businessDay(stock.date)}</p>
+      ${values ? `<dl class="key-values">${fuelNames.map(fuel => `<div><dt>${managerFuelName(fuel)}</dt><dd>${volume(values[fuel])}</dd></div>`).join("")}</dl>`
+        : '<p>Opening stock has not been entered.</p>'}
+      ${stock.locked ? '<p class="quiet">Opening stock is locked.</p>' :
+        `<button id="edit-manager-opening-stock" type="button" class="secondary">${values ? "Edit opening stock" : "Enter opening stock"}</button>
+          ${values ? `<small>${3 - stock.version} edits left today</small>` : ""}`}`;
+    if (stock.locked) return;
+    listen("edit-manager-opening-stock", async () => {
+      const latest = await load();
+      if (!body.isConnected) return;
+      display(latest);
+      if (latest.locked) return;
+      const dialog = moneyDialog("Daily opening stock", `<form id="manager-opening-stock-form" class="money-form">
+        <p>Enter the litres in the tanks at the start of the day. This stock is shared by all shifts.</p>
+        ${fuelNames.map(fuel => numberField(fuel === "Petrol" ? "Petrol opening stock (L)" : "Diesel opening stock (L)", fuel, {
+          required: true, step: "0.001", value: latest.amounts ? decimal(latest.amounts[fuel], 1000) : undefined,
+        })).join("")}
+        ${errorbox}<button class="primary">Save daily opening stock</button>
+      </form>`);
+      bindForm("manager-opening-stock-form", async form => {
+        const saved = await api(path, {...fields(form), date: latest.date, version: latest.version});
+        if (!body.isConnected) return;
+        dialog.close();
+        display(saved);
+        showBusinessNotice("Daily opening stock saved.");
+      });
+    });
+  };
+  load().then(display).catch(() => {
+    if (!body.isConnected) return;
+    body.innerHTML = '<button id="retry-manager-opening-stock" type="button" class="secondary">Reload opening stock</button>';
+    listen("retry-manager-opening-stock", () => load().then(display));
+  });
+}
+
 function showManagerEntry(active) {
   const perTill = active.per_till;
   const cashStep = perTill ? "till" : "expenses";
@@ -227,6 +284,7 @@ function showManagerEntry(active) {
   shell(`<div class="manager-entry-pages">
     ${heading((managerShiftLabel(active.shift_slot) || "Shift #" + active.id) + " · " + businessDay(active.business_date), "Shift entries")}
     <button id="manager-choose-shift" type="button" class="secondary">Choose your shift</button>
+    ${managerOpeningStockCard()}
     <form id="close-shift" class="manager-entry-form" novalidate>
       <p id="manager-step-progress" class="manager-step-progress"></p>
     <section id="manager-panel-meters" class="card card-flow manager-panel"><header class="section-head"><div><h2>Closing readings</h2><p>Enter the meter reading for each nozzle when you finish selling fuel.</p></div>${active.independent ? "" : '<button id="manager-choose-nozzles" type="button" class="secondary">My nozzles</button>'}</header>
@@ -300,6 +358,7 @@ function showManagerEntry(active) {
     </form>
     </div>`);
   const form=document.querySelector('#close-shift');
+  bindManagerOpeningStock(active.business_date);
   showManagerNozzleSelection(form, active);
   if (!active.independent) listen("manager-choose-nozzles", () => chooseManagerNozzles(form, active));
   form.addEventListener("click", event => {
@@ -629,10 +688,10 @@ async function reviewManagerWork(form, active, draft) {
   }
   if (!form.reportValidity()) return;
   const rows = nozzles.map(nozzle => `<tr><th scope="row">${safe(nozzle.code)}</th><td>${volume(nozzle.opening)}</td>
-    <td>${volume(inputAmount(form, "closing_" + nozzle.id, 1000, true))}</td></tr>`).join("");
+    <td>${volume(inputAmount(form, "closing_" + nozzle.id, 1000, true))}</td><td>${volume(inputAmount(form, "testing_" + nozzle.id, 1000))}</td></tr>`).join("");
   const dialog = moneyDialog("Review my work", `
     <p class="money-dialog-intro">Check your meter readings and cash count, then tap Finish my work.</p>
-    ${rows ? `<div class="table-scroll"><table class="manager-review-table"><thead><tr><th>Nozzle</th><th>Opening</th><th>Closing</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}
+    ${rows ? `<div class="table-scroll"><table class="manager-review-table"><thead><tr><th>Nozzle</th><th>Opening</th><th>Closing</th><th>Testing fuel (L)</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}
     <dl class="money-entry-details"><div><dt>Counted cash</dt><dd>${money(till.counted)}</dd></div>
       <div><dt>Cash difference</dt><dd>${money(till.cash_difference)}</dd></div></dl>
     <form id="manager-finish-work" class="money-form">${errorbox}<button class="primary">Finish my work</button></form>`, true);
@@ -670,9 +729,9 @@ async function showManagerReview(form,active,draft){
   const expenses = Math.round(Number(payload.expenses || 0) * 100);
   const counted = Math.round(Number(payload.counted) * 100);
   const expected = amounts.cash - expenses;
-  const reviewRows=managerVisibleNozzles(active).map(n=>`<tr><th scope="row">${safe(n.code)}</th><td>${volume(n.opening)}</td><td>${volume(Math.round(Number(payload.closings[n.id])*1000))}</td></tr>`).join('');
+  const reviewRows=managerVisibleNozzles(active).map(n=>`<tr><th scope="row">${safe(n.code)}</th><td>${volume(n.opening)}</td><td>${volume(Math.round(Number(payload.closings[n.id])*1000))}</td><td>${volume(inputAmount(form, 'testing_' + n.id, 1000))}</td></tr>`).join('');
   const entries=Object.fromEntries(Object.entries(payload.entries).map(([category,rows])=>[category,rows.map(r=>({...r,...(category==='deliveries'?{quantity:Math.round(Number(r.quantity)*1000)}:{amount:Math.round(Number(r.amount)*100)})}))]));
-  moneyDialog('Review shift entries',`<p class="money-dialog-intro">Shift #${active.id} · ${safe(businessDay(active.business_date))}. Check these numbers. If something is wrong, tap Back to entries.</p><div class="table-scroll"><table class="manager-review-table"><thead><tr><th>Nozzle</th><th>Opening</th><th>Closing</th></tr></thead><tbody>${reviewRows}</tbody></table></div><dl class="money-entry-details">${Object.entries({...managerMethods, ...fleetMethods}).map(([key,label])=>`<div><dt>${label} collected</dt><dd>${money(amounts[key])}</dd></div>`).join('')}<div><dt>Till expenses</dt><dd>${money(expenses)}</dd></div><div><dt>Expected cash</dt><dd>${money(expected)}</dd></div><div><dt>Counted cash</dt><dd>${money(counted)}</dd></div><div><dt>Cash difference</dt><dd>${money(counted-expected)}</dd></div>${fuelNames.map(f=>`<div><dt>${f} delivered</dt><dd>${volume(Math.round(Number(payload.deliveries[f]||0)*1000))}</dd></div><div><dt>${f} physical stock</dt><dd>${payload.physical[f]===''?'Not entered':volume(Math.round(Number(payload.physical[f])*1000))}</dd></div>`).join('')}</dl>${payload.expense_note?`<h3>Expense note</h3><p>${safe(payload.expense_note)}</p>`:''}${recordedEntries(entries,payload.shift_note)}<form id="manager-final-submit" class="money-form"><p class="money-form-hint">Tap Submit shift closing when the numbers are right. This sends the shift to the owner and closes it.</p>${errorbox}<button class="primary">Submit shift closing</button><button id="manager-edit-entries" type="button" class="secondary">Back to entries</button></form>`,true);
+  moneyDialog('Review shift entries',`<p class="money-dialog-intro">Shift #${active.id} · ${safe(businessDay(active.business_date))}. Check these numbers. If something is wrong, tap Back to entries.</p><div class="table-scroll"><table class="manager-review-table"><thead><tr><th>Nozzle</th><th>Opening</th><th>Closing</th><th>Testing fuel (L)</th></tr></thead><tbody>${reviewRows}</tbody></table></div><dl class="money-entry-details">${Object.entries({...managerMethods, ...fleetMethods}).map(([key,label])=>`<div><dt>${label} collected</dt><dd>${money(amounts[key])}</dd></div>`).join('')}<div><dt>Till expenses</dt><dd>${money(expenses)}</dd></div><div><dt>Expected cash</dt><dd>${money(expected)}</dd></div><div><dt>Counted cash</dt><dd>${money(counted)}</dd></div><div><dt>Cash difference</dt><dd>${money(counted-expected)}</dd></div>${fuelNames.map(f=>`<div><dt>${f} delivered</dt><dd>${volume(Math.round(Number(payload.deliveries[f]||0)*1000))}</dd></div><div><dt>${f} physical stock</dt><dd>${payload.physical[f]===''?'Not entered':volume(Math.round(Number(payload.physical[f])*1000))}</dd></div>`).join('')}</dl>${payload.expense_note?`<h3>Expense note</h3><p>${safe(payload.expense_note)}</p>`:''}${recordedEntries(entries,payload.shift_note)}<form id="manager-final-submit" class="money-form"><p class="money-form-hint">Tap Submit shift closing when the numbers are right. This sends the shift to the owner and closes it.</p>${errorbox}<button class="primary">Submit shift closing</button><button id="manager-edit-entries" type="button" class="secondary">Back to entries</button></form>`,true);
   listen('manager-edit-entries', () => { document.querySelector('#money-dialog').close(); form.showStep('notes'); });
   bindForm('manager-final-submit',async()=>{
     if(draft.conflicted())throw Error('This draft changed elsewhere. Go back and load the saved draft before submitting.');
