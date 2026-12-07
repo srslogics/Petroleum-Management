@@ -506,7 +506,9 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await dayPayments.getByRole('heading', {name:'Payments recorded', exact:true}).waitFor();
   const reconciliation = dayPayments.getByRole('region', {name:'Cash counted at close'});
   await reconciliation.getByText('₹300.00', {exact:true}).waitFor();
-  await reconciliation.getByText('₹0.00', {exact:true}).waitFor();
+  await reconciliation.getByText('Cash shortages', {exact:true}).waitFor();
+  await reconciliation.getByText('Cash overages', {exact:true}).waitFor();
+  assert.equal(await reconciliation.getByText('Net difference (counted − expected)', {exact:true}).count(), 0);
   await dayPayments.locator('summary').click();
   assert.match(await secondShiftSummary.textContent(), /Shift 3.*8 pm to 8 am/s);
   assert.equal(await secondShiftPanel.getAttribute('open'), null);
