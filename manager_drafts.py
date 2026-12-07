@@ -68,6 +68,7 @@ def draft_route(db, user, method, route, body, *, fail, note, now, in_transactio
         if per_till and isinstance(values, dict) and cash_names.intersection(values):
             fail('Use My till to record cash collections, cash counts and till expenses.')
         names.update('closing_' + str(n['id']) for n in opening['nozzles'])
+        names.update('testing_' + str(n['id']) for n in opening['nozzles'])
         if not isinstance(values, dict) or set(values) - names:
             fail('Unrecognised draft field.')
         clean_values = {key: note(value, key, 1000 if key == 'shift_note' else 250 if key == 'expense_note' else 40) for key, value in values.items()}

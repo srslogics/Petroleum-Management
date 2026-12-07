@@ -555,7 +555,7 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(other.request(first_path + "/draft")[0], 404)
         self.expect(409, root, {"independent": True, "nozzle_ids": [1], "opening_cash": 25})
         self.expect(200, first_path + "/draft", {"version": 0, "data": {
-            "values": {"closing_1": "105", "upi": "20"}, "entries": {},
+            "values": {"closing_1": "105", "testing_1": "1.125", "upi": "20"}, "entries": {},
         }})
         till = self.expect(200, first_path + "/tills")
         self.expect(200, first_path + "/tills", {"action": "close", "version": till["mine"]["version"],
@@ -586,6 +586,8 @@ class WorkflowTest(unittest.TestCase):
         })
         self.assertEqual(report["nozzles"][0]["litres"], 5000)
         self.assertEqual(report["nozzles"][0]["closing"], 105000)
+        self.assertEqual(report["nozzles"][0]["testing_fuel"], 1125)
+        self.assertEqual(self.expect(200, "/api/owner/daily-report")["testing_fuel"], 1125)
         self.assertEqual(report["collections"]["upi"], 2000)
         self.assertEqual(report["collections"]["credit"], 1500)
         self.assertEqual(self.expect(200, root + "?mode=personal")["active"]["id"], following["id"])
@@ -767,7 +769,7 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(response["till"], {"opening_cash": 0, "expenses": 5000, "expected": 145000, "counted": 145000,
                                            "cash_difference": 0, "shortage": 1000, "overage": 1000})
         self.assertEqual(response["nozzles"][0], {
-            "code": "P-01", "fuel": "Petrol", "opening": 100000, "closing": 120000, "litres": 20000,
+            "code": "P-01", "fuel": "Petrol", "opening": 100000, "closing": 120000, "litres": 20000, "testing_fuel": 0,
         })
         petrol = response["fuels"]["Petrol"]
         self.assertEqual((petrol["opening_stock"], petrol["delivery"], petrol["closing_stock"]),

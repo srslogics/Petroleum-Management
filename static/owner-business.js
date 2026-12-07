@@ -364,6 +364,7 @@ function revisionComparison(item) {
       rows[label + ' collections'] = money(report.fleet_payments?.[method] || 0);
     }
     report.nozzles.forEach(nozzle => { rows[nozzle.code + ' closing meter'] = volume(nozzle.closing); });
+    report.nozzles.forEach(nozzle => { rows[nozzle.code + ' testing fuel'] = volume(nozzle.testing_fuel || 0); });
     fuelNames.forEach(fuel => {
       rows[fuel + ' delivered'] = volume(report.fuels[fuel].delivery);
       rows[fuel + ' physical stock'] = report.fuels[fuel].physical === null ? 'No reading' : volume(report.fuels[fuel].physical);
@@ -396,6 +397,7 @@ function bindCorrectionPanel(shift, source) {
 function fillCorrectionForm(form, shift) {
   const put = (name, value) => { if (form.elements[name]) form.elements[name].value = value; };
   shift.nozzles.forEach(item => put('closing_' + item.id, item.closing / 1000));
+  shift.nozzles.forEach(item => put('testing_' + item.id, item.testing_fuel ? item.testing_fuel / 1000 : ''));
   fuelNames.forEach(fuel => {
     put('delivery_' + fuel, shift.fuels[fuel].delivery / 1000);
     put('physical_' + fuel, shift.fuels[fuel].physical === null ? '' : shift.fuels[fuel].physical / 1000);

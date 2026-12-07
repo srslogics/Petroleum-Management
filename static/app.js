@@ -409,6 +409,7 @@ function showManager(state, {
 
   shell(`${heading("Station operations", canResume ? "My shift" : "Open a shift")}
     ${lastSubmission ? `<div class="success" role="status">Shift #${lastSubmission.id} submitted by ${safe(lastSubmission.submitter)}.</div>` : ""}
+    ${managerOpeningStockCard()}
     <form id="open-shift" class="manager-shift-setup" novalidate>
       <section class="card card-flow" data-setup-step="1">
         <h2 id="manager-shift-title" tabindex="-1">Choose your shift</h2>
@@ -486,6 +487,7 @@ function showManager(state, {
     </form>`);
 
   const form = document.getElementById("open-shift");
+  bindManagerOpeningStock();
   const selection = () => new Set(new FormData(form).getAll("nozzle").map(Number));
   const redrawStep = (next, focus = true) => {
     step = next;
@@ -615,9 +617,12 @@ function showClosing(active, original = null, source = "home") {
               <div><strong>${safe(nozzle.code)}</strong> ${fuelTag(nozzle.fuel)}
                 <small>Opening ${volume(nozzle.opening)} · ${money(active.rates[nozzle.fuel])} / L</small>
                 <small id="sold-${nozzle.id}">Sold —</small></div>
-              ${numberField("Closing reading (L)", "closing_" + nozzle.id, {
-                step: "0.001", min: decimal(nozzle.opening, 1000), required: true,
-              })}
+              <div class="card-flow">
+                ${numberField("Closing reading (L)", "closing_" + nozzle.id, {
+                  step: "0.001", min: decimal(nozzle.opening, 1000), required: true,
+                })}
+                ${numberField("Testing fuel (L)", "testing_" + nozzle.id, {step: "0.001", placeholder: "Optional"})}
+              </div>
             </div>`).join("")}</div>
           </section>
           <section class="card">
@@ -669,6 +674,7 @@ function showClosing(active, original = null, source = "home") {
     lastSubmission = await api("/shifts/" + active.id + (original ? "/revise" : "/submit"), {
       correction_reason: values.correction_reason, expected_version: original?.version,
       closings: Object.fromEntries(active.nozzles.map(nozzle => [nozzle.id, values["closing_" + nozzle.id]])),
+      testing_fuel: Object.fromEntries(active.nozzles.map(nozzle => [nozzle.id, values["testing_" + nozzle.id]])),
       deliveries: byFuel("delivery_"), physical: byFuel("physical_"),
       collections: Object.fromEntries(editableMethods.map(key => [key, values[key]])),
       fleet_payments: Object.fromEntries(Object.keys(fleetMethods).map(key => [key, values[key]])),
@@ -935,6 +941,7 @@ function showReport(shift, source = "home") {
             <div><dt>Opening</dt><dd>${volume(nozzle.opening)}</dd></div>
             <div><dt>Closing</dt><dd>${volume(nozzle.closing)}</dd></div>
             <div><dt>Sold</dt><dd>${volume(nozzle.litres)}</dd></div>
+            <div><dt>Testing fuel (L)</dt><dd>${volume(nozzle.testing_fuel || 0)}</dd></div>
           </dl>
         </div>`).join("")}</div>
       </section>

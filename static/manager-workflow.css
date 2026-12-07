@@ -1,6 +1,8 @@
 .opening-reading-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
 .manager-entry-pages { max-width: 52rem; }
 .manager-entry-pages .page-heading { margin-bottom: 1rem; }
+.manager-opening-stock { max-width: 56rem; margin-bottom: 1rem; }
+.manager-opening-stock small { display: inline-block; margin-inline-start: .5rem; }
 #manager-choose-shift { margin-bottom: 1rem; }
 .manager-step-progress { margin-bottom: .5rem; color: var(--muted); font-size: var(--text-small); }
 .manager-page-actions { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: .75rem; }

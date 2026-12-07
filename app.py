@@ -148,6 +148,12 @@ CREATE TABLE IF NOT EXISTS tanks (
     station_id INTEGER NOT NULL REFERENCES stations(id), fuel TEXT NOT NULL,
     capacity INTEGER NOT NULL, low_level INTEGER NOT NULL, PRIMARY KEY(station_id, fuel)
 );
+CREATE TABLE IF NOT EXISTS daily_opening_stock (
+    station_id INTEGER NOT NULL REFERENCES stations(id), business_date TEXT NOT NULL,
+    petrol INTEGER NOT NULL, diesel INTEGER NOT NULL,
+    version INTEGER NOT NULL CHECK(version BETWEEN 1 AND 3),
+    PRIMARY KEY(station_id, business_date)
+);
 CREATE TABLE IF NOT EXISTS customers (
     station_id INTEGER NOT NULL REFERENCES stations(id), customer_key TEXT NOT NULL,
     name TEXT NOT NULL, due_date TEXT NOT NULL DEFAULT '', PRIMARY KEY(station_id, customer_key)
@@ -940,6 +946,7 @@ def submit_shift(db, user, shift_id, body, *, revision=False, from_draft=False, 
                 "draft_version": saved["version"],
                 "till_revision": body.get("till_revision"),
                 "closings": {str(nozzle["id"]): values.get(f"closing_{nozzle['id']}") for nozzle in draft["nozzles"]},
+                "testing_fuel": {str(nozzle["id"]): values.get(f"testing_{nozzle['id']}") for nozzle in draft["nozzles"]},
                 "collections": {method: values.get(method) for method in ("upi", "card")},
                 "fleet_payments": {method: values.get(method) for method in FLEET_METHODS},
                 "deliveries": {fuel: values.get("delivery_" + fuel) for fuel in FUELS},
@@ -988,6 +995,8 @@ def submit_shift(db, user, shift_id, body, *, revision=False, from_draft=False, 
             fail("Add the opening readings before submitting: " + ", ".join(pending) + ".", 409)
         tills = report_tills(db, shift_id, body, original, fail, number, mapping) if draft.get("per_till") else []
         closings = mapping(body.get("closings"), "closing readings", (str(n["id"]) for n in draft["nozzles"]))
+        testing = mapping(body.get("testing_fuel", {}), "testing fuel", (str(n["id"]) for n in draft["nozzles"]))
+        prior_testing = {str(n["id"]): n.get("testing_fuel", 0) for n in original["nozzles"]} if original else {}
         collections_input = mapping(body.get("collections"), "collections", METHODS)
         if tills and (entries["expenses"] or any(entry["method"] == "cash" for entry in entries["payments"])
                       or number(collections_input.get("cash"), 2, "cash collection", optional=True)
@@ -1012,6 +1021,11 @@ def submit_shift(db, user, shift_id, body, *, revision=False, from_draft=False, 
                 fail(f'{nozzle["code"]} closing reading must be at least its opening reading.')
             nozzle["closing"] = closing_reading
             nozzle["litres"] = closing_reading - nozzle["opening"]
+            key = str(nozzle["id"])
+            if key in testing:
+                nozzle["testing_fuel"] = number(testing[key], 3, f'{nozzle["code"]} testing fuel', optional=True) or 0
+            else:
+                nozzle["testing_fuel"] = prior_testing.get(key, 0)
             litres[nozzle["fuel"]] += nozzle["litres"]
         fuels = {}
         for fuel in FUELS:
@@ -1147,6 +1161,7 @@ def manager_finish_shift(db, user, shift_id, body):
                 continue
             label = f'{nozzle["code"]} closing reading'
             closing = number(values.get(f'closing_{nozzle["id"]}'), 3, label)
+            number(values.get(f'testing_{nozzle["id"]}'), 3, f'{nozzle["code"]} testing fuel', optional=True)
             if nozzle["opening"] is None or closing < nozzle["opening"]:
                 fail(f"Check the opening and closing readings for {nozzle['code']}.")
             if independent or (body.get("personal") is True and nozzle["id"] not in unfinished_elsewhere):
@@ -1223,9 +1238,45 @@ def owner_state(db, sid, selected):
                          "market_balance": sum(item["balance"] for item in business["market_receivables"])}}
 
 
+def daily_stock_query(sid, day):
+    return ("SELECT petrol, diesel, version FROM daily_opening_stock WHERE station_id = ? AND business_date = ?", (sid, day))
+
+
+def daily_stock_public(row, day, today):
+    version = row["version"] if row else 0
+    return {"date": day, "version": version, "locked": day != today or version >= 3,
+            "amounts": {"Petrol": row["petrol"], "Diesel": row["diesel"]} if row else None}
+
+
+def manager_daily_stock(db, sid, day, body=None):
+    if body is None:
+        return daily_stock_public(db.execute(*daily_stock_query(sid, day)).fetchone(), day, now()[:10])
+    values = mapping(body, "opening stock", ("Petrol", "Diesel", "date", "version"))
+    petrol, diesel = (number(values.get(fuel), 3, f"{fuel} opening stock") for fuel in FUELS)
+    with transaction(db, immediate=True):
+        today = now()[:10]
+        if day != today:
+            fail("Opening stock can only be edited on its date. Reload for today's stock.", 409)
+        row = db.execute(*daily_stock_query(sid, day)).fetchone()
+        current = daily_stock_public(row, day, today)
+        if type(values.get("version")) is not int:
+            fail("Reload the opening stock before saving.", 409)
+        if row and (row["petrol"], row["diesel"]) == (petrol, diesel):
+            return current
+        if current["locked"]:
+            fail("Opening stock is locked for today.", 409)
+        if values["version"] != current["version"]:
+            fail("Someone changed the opening stock. Reopen it to see the latest numbers.", 409)
+        db.execute("""INSERT INTO daily_opening_stock(station_id, business_date, petrol, diesel, version)
+                      VALUES (?, ?, ?, ?, 1) ON CONFLICT(station_id, business_date)
+                      DO UPDATE SET petrol = excluded.petrol, diesel = excluded.diesel, version = daily_opening_stock.version + 1""",
+                   (sid, day, petrol, diesel))
+        return daily_stock_public(db.execute(*daily_stock_query(sid, day)).fetchone(), day, today)
+
+
 def daily_owner_report(db, sid, selected, *, in_write=False):
     reader = (lambda connection, queries: [list(result) for result in execute_many(connection, queries)]) if in_write else read_snapshot
-    opening_rows, prior_rows, rows = reader(db, [
+    opening_rows, prior_rows, daily_stock, rows = reader(db, [
         ("SELECT fuel, opening_stock FROM fuels WHERE station_id = ?", (sid,)),
         ("""
         SELECT
@@ -1235,6 +1286,7 @@ def daily_owner_report(db, sid, selected, *, in_write=False):
                        - json_extract(report_json, '$.fuels.Diesel.litres')), 0) AS Diesel
         FROM shifts WHERE station_id = ? AND business_date < ? AND submitted_at IS NOT NULL
         """, (sid, selected)),
+        daily_stock_query(sid, selected),
         ("""
         SELECT s.id, s.opened_at, s.submitted_at, s.report_json, u.name AS submitter,
                r.reviewed_at, r.note AS review_note, reviewer.name AS reviewer,
@@ -1251,7 +1303,7 @@ def daily_owner_report(db, sid, selected, *, in_write=False):
     prior = prior_rows[0]
     fuels = {
         fuel: {"opening_stock": opening[fuel] + prior[fuel], "litres": 0, "sales": 0,
-               "delivery": 0, "rates": [], "closing_stock": opening[fuel] + prior[fuel], "physical": None}
+               "delivery": 0, "testing_fuel": 0, "rates": [], "closing_stock": opening[fuel] + prior[fuel], "physical": None}
         for fuel in FUELS
     }
     payments = dict.fromkeys(METHODS, 0)
@@ -1287,10 +1339,12 @@ def daily_owner_report(db, sid, selected, *, in_write=False):
                 }
         for nozzle in payload["nozzles"]:
             meter = nozzles.setdefault(nozzle["id"], {
-                "code": nozzle["code"], "fuel": nozzle["fuel"], "opening": nozzle["opening"], "litres": 0,
+                "code": nozzle["code"], "fuel": nozzle["fuel"], "opening": nozzle["opening"], "litres": 0, "testing_fuel": 0,
             })
             meter["closing"] = nozzle["closing"]
             meter["litres"] += nozzle["litres"]
+            meter["testing_fuel"] += nozzle.get("testing_fuel", 0)
+            fuels[nozzle["fuel"]]["testing_fuel"] += nozzle.get("testing_fuel", 0)
         fields = ("id", "opened_at", "submitted_at", "submitter", "reviewed_at", "review_note", "reviewer",
                   "pending_manager_edits")
         shifts.append({key: row[key] for key in fields} | {
@@ -1299,12 +1353,15 @@ def daily_owner_report(db, sid, selected, *, in_write=False):
              "shift_slot": payload.get("shift_slot", shift_slot(row["opened_at"])), "fleet_payments": payload.get("fleet_payments", {}),
              "opening_cash": payload.get("opening_cash", 0), "tills": payload.get("tills", []),
              "litres": sum(fuel["litres"] for fuel in payload["fuels"].values()),
+             "testing_fuel": sum(n.get("testing_fuel", 0) for n in payload["nozzles"]),
              "fuels": payload["fuels"], "nozzles": payload["nozzles"],
              "entries": payload.get("entries", {}), "shift_note": payload.get("shift_note", "")})
     sales = sum(fuel["sales"] for fuel in fuels.values())
     accounted = sum(payments.values()) + sum(fleet.values())
     return {
         "date": selected, "payments": payments, "fleet_payments": fleet, "till": till, "fuels": fuels, "shifts": shifts,
+        "recorded_opening_stock": daily_stock_public(daily_stock[0] if daily_stock else None, selected, now()[:10]),
+        "testing_fuel": sum(fuel["testing_fuel"] for fuel in fuels.values()),
         "nozzles": list(nozzles.values()), "sales": sales, "litres": sum(fuel["litres"] for fuel in fuels.values()),
         "receipts": accounted - payments["credit"], "accounted": accounted, "sales_difference": accounted - sales,
     }
@@ -1600,6 +1657,8 @@ def manager_edit_fields(db, user, row):
         closing = nozzle.get("closing") if saved_report is not None else draft_number(f"closing_{ident}", 3)
         add(f"opening_{ident}", f"{nozzle['code']} opening reading", nozzle["opening"], 3)
         add(f"closing_{ident}", f"{nozzle['code']} closing reading", closing, 3, nozzle["opening"] or 0)
+        tested = nozzle.get("testing_fuel", 0) if saved_report is not None else draft_number(f"testing_{ident}", 3) or 0
+        add(f"testing_{ident}", f"{nozzle['code']} testing fuel", tested, 3)
     if till:
         add("opening_cash", "Opening cash", till["opening_cash"], 2)
         add("cash", "Cash collected", till["cash"], 2)
@@ -2338,6 +2397,10 @@ class Request:
             except sqlite3.IntegrityError:
                 fail("This salary, bill or bank reference already exists. Review the original record.", 409)
         if role == "manager":
+            if route == "/daily-opening-stock" and method in ("GET", "POST"):
+                day = (parse_qs(self.environ.get("QUERY_STRING", "")).get("date", [now()[:10]])[0]
+                       if method == "GET" else data.get("date"))
+                return manager_daily_stock(db, user["station_id"], business_date(day), data if method == "POST" else None)
             if method == "GET" and route == "/past-shifts":
                 day = parse_qs(self.environ.get("QUERY_STRING", ""), keep_blank_values=True).get("date", [now()[:10]])[0]
                 return manager_past_shifts(db, user, business_date(day))
