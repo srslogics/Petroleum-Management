@@ -190,6 +190,9 @@ test('typography stays consistent across roles, reports, phone layouts and offli
   await page.getByRole('button',{name:'Open shift',exact:true}).click();
   await page.getByRole('heading',{name:'Shift entries',exact:true}).waitFor();
   await page.getByRole('button',{name:'Save and next',exact:true}).click();
+  await page.getByRole('heading', {name:'Testing fuel', exact:true}).waitFor();
+  await audit('manager-testing-fuel');
+  await page.getByRole('button',{name:'Save and next',exact:true}).click();
   await page.locator('.manager-optional summary').filter({hasText:'Payment references'}).click();
   await page.getByRole('button',{name:'Add entry',exact:true}).click();
   await audit('manager-closing');
