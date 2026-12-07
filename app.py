@@ -920,6 +920,13 @@ def save_shift_credit(db, user, body, credit_id=None):
     return {"ok": True}
 
 
+def shift_testing_litres(report, fuel):
+    recorded = report["fuels"][fuel].get("testing_fuel")
+    if recorded is not None:
+        return recorded
+    return sum(n.get("testing_fuel", 0) for n in report["nozzles"] if n["fuel"] == fuel)
+
+
 def submit_shift(db, user, shift_id, body, *, revision=False, from_draft=False, after_handoff=False):
     sid = user["station_id"]
     with transaction(db, immediate=True):
@@ -946,7 +953,9 @@ def submit_shift(db, user, shift_id, body, *, revision=False, from_draft=False, 
                 "draft_version": saved["version"],
                 "till_revision": body.get("till_revision"),
                 "closings": {str(nozzle["id"]): values.get(f"closing_{nozzle['id']}") for nozzle in draft["nozzles"]},
-                "testing_fuel": {str(nozzle["id"]): values.get(f"testing_{nozzle['id']}") for nozzle in draft["nozzles"]},
+                "testing_fuel": {key: values["testing_" + key]
+                                 for key in (*FUELS, *(str(n["id"]) for n in draft["nozzles"]))
+                                 if "testing_" + key in values},
                 "collections": {method: values.get(method) for method in ("upi", "card")},
                 "fleet_payments": {method: values.get(method) for method in FLEET_METHODS},
                 "deliveries": {fuel: values.get("delivery_" + fuel) for fuel in FUELS},
@@ -995,7 +1004,7 @@ def submit_shift(db, user, shift_id, body, *, revision=False, from_draft=False, 
             fail("Add the opening readings before submitting: " + ", ".join(pending) + ".", 409)
         tills = report_tills(db, shift_id, body, original, fail, number, mapping) if draft.get("per_till") else []
         closings = mapping(body.get("closings"), "closing readings", (str(n["id"]) for n in draft["nozzles"]))
-        testing = mapping(body.get("testing_fuel", {}), "testing fuel", (str(n["id"]) for n in draft["nozzles"]))
+        testing = mapping(body.get("testing_fuel", {}), "testing fuel", (*FUELS, *(str(n["id"]) for n in draft["nozzles"])))
         prior_testing = {str(n["id"]): n.get("testing_fuel", 0) for n in original["nozzles"]} if original else {}
         collections_input = mapping(body.get("collections"), "collections", METHODS)
         if tills and (entries["expenses"] or any(entry["method"] == "cash" for entry in entries["payments"])
@@ -1038,6 +1047,10 @@ def submit_shift(db, user, shift_id, body, *, revision=False, from_draft=False, 
                     number(deliveries_input.get(fuel), 3, f"{fuel} delivery", optional=True) or 0),
                 "physical": number(physical_input.get(fuel), 3, f"{fuel} physical stock", optional=True),
             }
+            if fuel in testing:
+                fuels[fuel]["testing_fuel"] = number(testing[fuel], 3, f"{fuel} testing fuel", optional=True) or 0
+            elif original and "testing_fuel" in original["fuels"][fuel]:
+                fuels[fuel]["testing_fuel"] = original["fuels"][fuel]["testing_fuel"]
         collections = {}
         for method in METHODS:
             amounts = [entry["amount"] for entry in entries["payments"] if entry["method"] == method]
@@ -1146,6 +1159,8 @@ def manager_finish_shift(db, user, shift_id, body):
             for fuel in FUELS:
                 number(values.get("delivery_" + fuel), 3, f"{fuel} delivery", optional=True)
                 number(values.get("physical_" + fuel), 3, f"{fuel} physical stock", optional=True)
+        for fuel in FUELS:
+            number(values.get("testing_" + fuel), 3, f"{fuel} testing fuel", optional=True)
         selected = set(json.loads(selection["nozzle_ids"])) if selection else None
         unfinished_elsewhere = set()
         if not independent and body.get("personal") is True:
@@ -1332,8 +1347,10 @@ def daily_owner_report(db, sid, selected, *, in_write=False):
             variance = drawer["cash_difference"]
             till["shortage"] += max(0, -variance)
             till["overage"] += max(0, variance)
+        testing = {fuel: shift_testing_litres(payload, fuel) for fuel in FUELS}
         for fuel, summary in fuels.items():
             entry = payload["fuels"][fuel]
+            summary["testing_fuel"] += testing[fuel]
             for field in ("litres", "sales", "delivery"):
                 summary[field] += entry[field]
             if entry["rate"] not in summary["rates"]:
@@ -1352,7 +1369,6 @@ def daily_owner_report(db, sid, selected, *, in_write=False):
             meter["closing"] = nozzle["closing"]
             meter["litres"] += nozzle["litres"]
             meter["testing_fuel"] += nozzle.get("testing_fuel", 0)
-            fuels[nozzle["fuel"]]["testing_fuel"] += nozzle.get("testing_fuel", 0)
         fields = ("id", "opened_at", "submitted_at", "submitter", "reviewed_at", "review_note", "reviewer",
                   "pending_manager_edits")
         shifts.append({key: row[key] for key in fields} | {
@@ -1361,8 +1377,8 @@ def daily_owner_report(db, sid, selected, *, in_write=False):
              "shift_slot": payload.get("shift_slot", shift_slot(row["opened_at"])), "fleet_payments": payload.get("fleet_payments", {}),
              "opening_cash": payload.get("opening_cash", 0), "tills": payload.get("tills", []),
              "litres": sum(fuel["litres"] for fuel in payload["fuels"].values()),
-             "testing_fuel": sum(n.get("testing_fuel", 0) for n in payload["nozzles"]),
-             "fuels": payload["fuels"], "nozzles": payload["nozzles"],
+             "testing_fuel": sum(testing.values()),
+             "fuels": {fuel: entry | {"testing_fuel": testing[fuel]} for fuel, entry in payload["fuels"].items()}, "nozzles": payload["nozzles"],
              "entries": payload.get("entries", {}), "shift_note": payload.get("shift_note", "")})
     sales = sum(fuel["sales"] for fuel in fuels.values())
     accounted = sum(payments.values()) + sum(fleet.values())
@@ -1665,8 +1681,6 @@ def manager_edit_fields(db, user, row):
         closing = nozzle.get("closing") if saved_report is not None else draft_number(f"closing_{ident}", 3)
         add(f"opening_{ident}", f"{nozzle['code']} opening reading", nozzle["opening"], 3)
         add(f"closing_{ident}", f"{nozzle['code']} closing reading", closing, 3, nozzle["opening"] or 0)
-        tested = nozzle.get("testing_fuel", 0) if saved_report is not None else draft_number(f"testing_{ident}", 3) or 0
-        add(f"testing_{ident}", f"{nozzle['code']} testing fuel", tested, 3)
     if till:
         add("opening_cash", "Opening cash", till["opening_cash"], 2)
         add("cash", "Cash collected", till["cash"], 2)
@@ -1683,6 +1697,14 @@ def manager_edit_fields(db, user, row):
         for method, label in (("upi", "UPI"), ("card", "Card"), ("hp_pay", "HP Pay"), ("dt_plus", "DT Plus")):
             add(method, label + " collected", figures.get(method, 0) if saved_report else draft_number(method, 2) or 0, 2)
         for fuel in FUELS:
+            testing_key = "testing_" + fuel
+            if saved_report is not None:
+                tested = shift_testing_litres(saved_report, fuel)
+            elif testing_key in values:
+                tested = draft_number(testing_key, 3) or 0
+            else:
+                tested = sum(draft_number(f"testing_{n['id']}", 3) or 0 for n in opening["nozzles"] if n["fuel"] == fuel)
+            add(testing_key, f"Testing {fuel.lower()} (L)", tested, 3)
             for kind, label in (("delivery", f"{fuel} delivered"), ("physical", f"{fuel} left in tank")):
                 key = f"{kind}_{fuel}"
                 value = saved_report["fuels"][fuel][kind] if saved_report else draft_number(key, 3)
