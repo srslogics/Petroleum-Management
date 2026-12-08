@@ -711,6 +711,7 @@ function updatePreview(form, active) {
   let hasAllReadings = true;
   const showMetric = (id, value, discrepancy = false) => {
     const element = document.getElementById(id);
+    if (!element) return;
     element.textContent = value === null ? "—" : money(value);
     element.classList.toggle("discrepancy", discrepancy && value !== null && value !== 0);
   };

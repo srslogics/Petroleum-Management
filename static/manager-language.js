@@ -141,7 +141,7 @@ Meters & stock|मीटर और टैंक|मीटर आणि टाक
 Payments|भुगतान|पेमेंट
 Payments received|मिले हुए पैसे|मिळालेले पैसे
 UPI, card, HP Pay and DT Plus|UPI, कार्ड, HP Pay और DT Plus|UPI, कार्ड, HP Pay आणि DT Plus
-Enter the totals here. Enter cash from customers in My till.|कुल रकम यहाँ भरें। ग्राहकों से मिले नकद पैसे मेरे कैश बॉक्स में भरें।|एकूण रक्कम इथे भरा. ग्राहकांकडून मिळालेली रोख रक्कम माझ्या कॅश बॉक्समध्ये भरा.
+Enter the totals for these payments.|इन भुगतानों की कुल रकम भरें।|या पेमेंटची एकूण रक्कम भरा.
 Tanker delivery|टैंकर से आया ईंधन|टँकरमधून आलेले इंधन
 Shift notes|शिफ्ट की बातें|शिफ्टची नोंद
 Expenses|खर्च|खर्च
@@ -402,7 +402,8 @@ Closing readings|आखिरी मीटर रीडिंग|शेवटच
 Enter the meter reading for each nozzle when you finish selling fuel.|बिक्री खत्म होने पर हर नोज़ल की मीटर रीडिंग भरें।|विक्री संपल्यावर प्रत्येक नोझलचे मीटर रीडिंग भरा.
 Enter each payment total once. You will enter cash on the till page.|हर तरह के भुगतान की रकम एक बार भरें। नकद रकम कैश बॉक्स की स्क्रीन पर भरें।|प्रत्येक प्रकारच्या पेमेंटची रक्कम एकदाच भरा. रोख रक्कम कॅश बॉक्सच्या स्क्रीनवर भरा.
 Close your till|अपना कैश बॉक्स बंद करें|तुमचा कॅश बॉक्स बंद करा
-Enter cash from customers, any cash expenses, and the cash you count at the end.|ग्राहकों से मिले नकद पैसे, नकद खर्च और आखिर में गिने पैसे भरें।|ग्राहकांकडून मिळालेली रोख, रोख खर्च आणि शेवटी मोजलेली रोख भरा.
+Check opening cash, enter any cash expenses, then count the cash in your till.|शुरू की नकद रकम जाँचें, नकद खर्च भरें, फिर कैश बॉक्स के पैसे गिनें।|सुरुवातीची रोख रक्कम तपासा, रोख खर्च भरा आणि मग कॅश बॉक्समधले पैसे मोजा.
+Check opening cash|शुरू की नकद रकम जाँचें|सुरुवातीची रोख रक्कम तपासा
 Shift note|शिफ्ट का नोट|शिफ्टची नोंद
 Leave this blank if there is nothing to tell the owner.|मालिक को कुछ बताना नहीं है तो इसे खाली छोड़ें।|मालकाला काही सांगायचे नसेल तर हे रिकामे ठेवा.
 Review and finish|जाँचें और काम पूरा करें|तपासा आणि काम पूर्ण करा
