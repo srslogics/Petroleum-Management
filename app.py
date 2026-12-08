@@ -32,6 +32,7 @@ from manager_drafts import DRAFT_SCHEMA, draft_route, draft_query, save_draft, u
 from outgoings import OUTGOING_SCHEMA, Ledger, outgoing_route
 from database import TursoDatabase, execute_many, open_db, read_snapshot, transaction
 from station_items import ITEM_SCHEMA, station_items_route
+from station_bills import BILL_BODY_LIMIT, BILL_EXTENSIONS, BILL_FILE_ROUTE, BILL_SCHEMA, BillFile, station_bills_route
 from shift_tills import TILL_SCHEMA, add_till, load_tills, report_tills, till_revision, till_route
 
 ROOT = Path(__file__).resolve().parent
@@ -224,7 +225,7 @@ CREATE TABLE IF NOT EXISTS reviews (
 """
 
 SCHEMA += OUTGOING_SCHEMA + DRAFT_SCHEMA + AUTOMATION_SCHEMA + MFA_SCHEMA + CONTACTS_SCHEMA + FINANCIAL_SCHEMA + ITEM_SCHEMA
-SCHEMA += TILL_SCHEMA
+SCHEMA += TILL_SCHEMA + BILL_SCHEMA
 
 STATIC_FILES = {
     "/theme.css": "text/css",
@@ -236,6 +237,7 @@ STATIC_FILES = {
     "/shift-tills.js": "text/javascript",
     "/mfa.js": "text/javascript", "/auth.css": "text/css",
     "/automation.js": "text/javascript", "/automation.css": "text/css",
+    "/station-bills.js": "text/javascript",
     "/items.js": "text/javascript", "/items.css": "text/css",
     "/fonts/inter-latin.woff2": "font/woff2", "/fonts/inter-latin-ext.woff2": "font/woff2",
     "/tuljai-logo.jpg": "image/jpeg",
@@ -2303,6 +2305,8 @@ class Request:
             closing_shift = ((role == "manager" and re.fullmatch(r"/shifts/[0-9]{1,18}/(submit|draft|tills)", route))
                              or (role == "owner" and re.fullmatch(r"/shifts/[0-9]{1,18}/(revise|submit)", route)))
             limit = 6 * 1024 * 1024 if route == "/automation/documents" else SHIFT_BODY_LIMIT if closing_shift or route.startswith("/automation/imports") else JSON_BODY_LIMIT
+            if role == "manager" and route == "/bills":
+                limit = BILL_BODY_LIMIT
             data = self.payload(limit)
         with closing(open_db(self.database)) as db:
             if login:
@@ -2433,6 +2437,14 @@ class Request:
         return dict(now=now, fail=fail, number=number, note=note, business_state=business_state, daily_report=daily_owner_report, business_queries=business_queries, env=self.automation_env, database=self.database)
 
     def shift_route(self, db, user, role, method, route, data):
+        if route == "/bills" or route.startswith("/bills/"):
+            if method == "POST" and route == "/bills":
+                self.limit("send-bills", user["id"], 30, 60)
+            bills = station_bills_route(db, user, method, route, data,
+                                       parse_qs(self.environ.get("QUERY_STRING", "")),
+                                       now=now, fail=fail, required_note=required_note)
+            if bills is not None:
+                return bills
         items = station_items_route(db, user, method, route, data, now=now, fail=fail,
                                     required_note=required_note, business_date=business_date)
         if items is not None:
@@ -2587,6 +2599,8 @@ class Request:
                 return 200, json.dumps(result).encode(), json_type, None
             if path.startswith("/api/") and method in ("GET", "POST"):
                 result, cookie = self.api(method, path)
+                if isinstance(result, BillFile):
+                    return 200, result.content, result.mime, None
                 return 200, json.dumps(result).encode(), json_type, cookie
             if method not in ("GET", "HEAD") or (method == "HEAD" and path.startswith("/api/")):
                 fail("Page not found.", 404)
@@ -2693,6 +2707,10 @@ def create_app(database=None, env=None):
             ("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()"),
             ("Cross-Origin-Resource-Policy", "same-origin"),
         ]
+        if status == 200 and content_type in BILL_EXTENSIONS and path.startswith("/api/"):
+            bill = BILL_FILE_ROUTE.fullmatch("/" + path.split("/", 3)[-1])
+            if bill:
+                headers.append(("Content-Disposition", f'inline; filename="bill-{bill[1]}.{BILL_EXTENSIONS[content_type]}"'))
         if hosted:
             headers.append(("Strict-Transport-Security", "max-age=31536000"))
         if status == 429:

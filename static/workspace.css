@@ -250,3 +250,18 @@
 @media (prefers-reduced-motion: reduce) {
   .app-nav .nav-button[aria-busy="true"]::after { animation: none; }
 }
+
+.station-bills-page { max-width: 52rem; }
+.station-bills-page .page-heading,
+.station-bills-page #station-bills-status,
+.station-bills-list { margin: 0; }
+.station-bills-page #station-bills-status:empty,
+.station-bills-list:empty { display: none; }
+.station-bills-list { list-style: none; padding: 0; }
+.station-bill {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: .25rem 1rem; padding-block: .6rem; border-top: 1px solid var(--line);
+}
+.station-bill > div { min-width: 0; flex: 1 1 12rem; }
+.station-bill-name { display: block; overflow-wrap: anywhere; }
+.station-bill-open { display: inline-flex; align-items: center; min-height: 44px; font-weight: var(--weight-semibold); }

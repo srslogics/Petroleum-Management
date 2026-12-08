@@ -9,6 +9,23 @@ Station operations|स्टेशन का काम|स्टेशनचे 
 My shift|मेरी शिफ्ट|माझी शिफ्ट
 Owner requests|मालिक के सवाल|मालकाचे प्रश्न
 Past shifts|पुरानी शिफ्टें|मागील शिफ्ट
+Bills|बिल|बिले
+Send a bill to the owner|मालिक को बिल भेजें|मालकाला बिल पाठवा
+Choose a bill|बिल चुनें|बिल निवडा
+Choose a PDF or a photo, up to 4 MB.|4 MB तक की PDF या फोटो चुनें।|4 MB पर्यंतची PDF किंवा फोटो निवडा.
+Send bill|बिल भेजें|बिल पाठवा
+Bills you sent|आपके भेजे हुए बिल|तुम्ही पाठवलेली बिले
+View bill|बिल देखें|बिल पाहा
+Loading bills…|बिल खुल रहे हैं…|बिले उघडत आहेत…
+Show older bills|पुराने बिल देखें|जुनी बिले पाहा
+You haven’t sent any bills yet.|आपने अभी कोई बिल नहीं भेजा है।|तुम्ही अजून कोणतेही बिल पाठवलेले नाही.
+You already sent this bill.|आप यह बिल पहले ही भेज चुके हैं।|तुम्ही हे बिल आधीच पाठवले आहे.
+Bill sent to the owner.|बिल मालिक को भेज दिया गया है।|बिल मालकाला पाठवले आहे.
+Choose a bill to upload.|अपलोड करने के लिए बिल चुनें।|अपलोड करण्यासाठी बिल निवडा.
+Choose a bill that is 4 MB or smaller.|4 MB या उससे छोटा बिल चुनें।|4 MB किंवा त्यापेक्षा लहान बिल निवडा.
+Choose a PDF, JPG, PNG or WebP bill.|PDF, JPG, PNG या WebP बिल चुनें।|PDF, JPG, PNG किंवा WebP बिल निवडा.
+Could not read this bill. Choose the file again.|बिल पढ़ा नहीं जा सका। फ़ाइल फिर चुनें।|बिल वाचता आले नाही. फाइल पुन्हा निवडा.
+Could not load bills. Tap Refresh to try again.|बिल नहीं खुल पाए। फिर कोशिश करने के लिए रीफ़्रेश दबाएँ।|बिले उघडता आली नाहीत. पुन्हा प्रयत्न करण्यासाठी रिफ्रेश दाबा.
 Testing fuel|जाँच का ईंधन|चाचणीचे इंधन
 Testing petrol (L)|जाँच में लगा पेट्रोल (लीटर)|चाचणीसाठी वापरलेले पेट्रोल (लिटर)
 Testing diesel (L)|जाँच में लगा डीज़ल (लीटर)|चाचणीसाठी वापरलेले डिझेल (लिटर)

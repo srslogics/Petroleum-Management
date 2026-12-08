@@ -1,4 +1,5 @@
 """Exercise the WSGI application and SQLite without binding a TCP port."""
+import base64
 import io
 import gzip
 import json
@@ -838,6 +839,38 @@ class WorkflowTest(unittest.TestCase):
         self.browser = Browser(create_app(self.database, env={}))
         self.login()
 
+    def test_uploaded_bills_are_private_to_the_uploader_and_station_owner(self):
+        self.login()
+        raw = b"%PDF-1.7\n%%EOF"
+        data = {"filename": "Supplier bill.pdf", "file": base64.b64encode(raw).decode()}
+        self.expect(400, "/api/manager/bills", data | {"file": base64.b64encode(b"<html>").decode()})
+        self.expect(403, "/api/owner/bills", data)
+        uploaded = self.expect(200, "/api/manager/bills", data)
+        self.assertFalse(uploaded["already_sent"])
+        self.assertTrue(self.expect(200, "/api/manager/bills", data)["already_sent"])
+        bill = uploaded["bill"]
+        self.assertEqual(self.expect(200, "/api/owner/bills")["bills"], [bill])
+        self.assertEqual(self.expect(200, "/api/manager/bills")["bills"], [bill])
+        file_path = f"/api/owner/bills/{bill['id']}/file"
+        self.assertEqual(self.expect(200, file_path), raw)
+        self.assertEqual(self.browser.response_headers[file_path]["Content-Type"], "application/pdf")
+        self.assertEqual(self.browser.response_headers[file_path]["Cache-Control"], "no-store")
+        self.expect(401, file_path, cookie="")
+        self.expect(403, file_path, origin="https://elsewhere.test")
+
+        password = "OtherManager-2026!"
+        self.expect(200, "/api/owner/managers", {"name": "Another manager", "phone": "9000000002", "password": password})
+        other = Browser(self.browser.application)
+        self.assertEqual(other.request("/api/manager/login", {"identifier": "9000000002", "password": password})[0], 200)
+        self.assertEqual(other.request("/api/manager/bills")[1]["bills"], [])
+        self.assertEqual(other.request(file_path.replace("/owner/", "/manager/"))[0], 404)
+
+        with closing(open_db(self.database)) as db, db:
+            db.execute("INSERT INTO stations VALUES (2, 'Other Station', 'OTHER')")
+            db.execute("UPDATE users SET station_id = 2 WHERE role = 'owner'")
+        self.assertEqual(self.expect(200, "/api/owner/bills")["bills"], [])
+        self.expect(404, file_path)
+
     def test_station_and_role_access(self):
         self.login()
         self.expect(403, "/api/owner/dashboard",
@@ -1134,6 +1167,30 @@ class HostedTest(unittest.TestCase):
         request('/api/manager/shifts/1/submit', {'closings':{'1':1,'2':0},'collections':{'cash':100},'counted':100,'draft_version':1})
         request('/api/manager/shifts/1/draft', expected=409)
         self.assertEqual(request('/api/owner/shifts/1')['collections']['cash'],10000)
+
+    def test_hosted_bill_upload_survives_restart(self):
+        database = TursoDatabase.from_env(self.env, required=True)
+        setup_owner(database, self.env, "9000000001", "OwnerFixture-2026!")
+        browser = Browser(create_app(env=self.env), "pump.onrender.com", "https://pump.onrender.com")
+        self.assertEqual(browser.request("/api/owner/login", {
+            "identifier": "9000000001", "password": "OwnerFixture-2026!",
+        })[0], 200)
+        password = "ManagerFixture-2026!"
+        self.assertEqual(browser.request("/api/owner/managers", {
+            "name": "Manager", "phone": "9000000002", "password": password,
+        })[0], 200)
+        self.assertEqual(browser.request("/api/manager/login", {
+            "identifier": "9000000002", "password": password,
+        })[0], 200)
+        content = b"%PDF-1.7\n%" + b"0" * 80_000 + b"\n%%EOF"
+        status, result = browser.request("/api/manager/bills", {
+            "filename": "Invoice.pdf", "file": base64.b64encode(content).decode(),
+        })
+        self.assertEqual(status, 200, result)
+        restarted = Browser(create_app(env=self.env), "pump.onrender.com", "https://pump.onrender.com")
+        restarted.cookies = browser.cookies.copy()
+        self.assertEqual(restarted.request("/api/owner/bills")[1]["bills"], [result["bill"]])
+        self.assertEqual(restarted.request(f"/api/owner/bills/{result['bill']['id']}/file"), (200, content))
 
     def test_hosted_outgoing_ledgers_persist(self):
         database = TursoDatabase.from_env(self.env, required=True)

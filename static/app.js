@@ -192,7 +192,7 @@ function showLogin(message = "") {
 
 const ownerNavigation = [
   ["Station", [["home", "Overview"], ["daily-report", "Daily report"], ["ledger", "Ledger"]]],
-  ["Station operations", [["operations", "Operations"], ["items", "Station items"], ["exceptions", "Exceptions"], ["automation", "Automation"]]],
+  ["Station operations", [["operations", "Operations"], ["items", "Station items"], ["bills", "Bills"], ["exceptions", "Exceptions"], ["automation", "Automation"]]],
   ["Administration", [["settings", "Settings"], ["contacts", "Contacts"], ["team", "Team"], ["security", "Account security"]]],
 ];
 
@@ -200,7 +200,7 @@ function workspaceNavigation(view) {
   const links = items => items.map(([id, label]) =>
     `<button class="nav-button" id="${id}" type="button" ${view === id ? 'aria-current="page"' : ""}>${navigationIcon(id)}<span>${label}</span></button>`
   ).join("");
-  if (role === "manager") return links([["home", "My shift"], ["past-shifts", "Past shifts"], ["requests", "Owner requests"], ["security", "Account security"]]);
+  if (role === "manager") return links([["home", "My shift"], ["past-shifts", "Past shifts"], ["bills", "Bills"], ["requests", "Owner requests"], ["security", "Account security"]]);
   const [[label, primary], ...other] = ownerNavigation;
   const group = ([heading, items]) => `<div class="owner-nav-group" role="group" aria-label="${heading}"><span class="owner-nav-label" aria-hidden="true">${heading}</span>${links(items)}</div>`;
   const moreActive = other.some(([, items]) => items.some(([id]) => id === view));
@@ -257,6 +257,7 @@ function shell(content, view = "home") {
   });
   listen("home", showHome);
   listen("security", openAccountSecurity);
+  listen("bills", openStationBills);
   bindItemNotifications();
   if (role === "manager") {
     listen("requests", openManagerRequests);
@@ -1187,6 +1188,7 @@ initialize();
 
 function navigationIcon(id) {
   const paths = {
+    bills: glyphs.receipt,
     items: '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M8 3v4m8-4v4m-7 7h6m-6 3h4"/>',
     notifications: '<path d="M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/>',
     more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
