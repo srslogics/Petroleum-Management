@@ -300,11 +300,11 @@ function showManagerEntry(active) {
         step: "0.001", placeholder: "Leave blank if none",
       })).join("")}</div>
     </section>
-    <section id="manager-panel-collections" class="card card-flow manager-panel" hidden><header class="section-head"><div><h2>Payments received</h2><p>${perTill ? "Enter each payment total once. You will enter cash on the till page." : "Enter the total for each way customers paid during this shift."}</p></div></header><div class="field-grid">${Object.entries({...managerMethods, ...fleetMethods}).filter(([key])=>!perTill||key !== 'cash').map(([key,label])=>numberField(label+' collected (₹)',key)).join('')}${perTill ? "" : numberField('Actual cash counted (₹)','counted',{required:true})}</div>${perTill ? "" : '<button id="manager-count-cash" type="button" class="secondary">Count notes and coins</button>'}
+    <section id="manager-panel-collections" class="card card-flow manager-panel" hidden><header class="section-head"><div><h2>${perTill ? "UPI, card, HP Pay and DT Plus" : "Payments received"}</h2><p>${perTill ? "Enter the totals here. Enter cash from customers in My till." : "Enter the total for each way customers paid during this shift."}</p></div></header><div class="field-grid">${Object.entries({...managerMethods, ...fleetMethods}).filter(([key])=>!perTill||key !== 'cash').map(([key,label])=>numberField(label+' collected (₹)',key)).join('')}${perTill ? "" : numberField('Actual cash counted (₹)','counted',{required:true})}</div>${perTill ? "" : '<button id="manager-count-cash" type="button" class="secondary">Count notes and coins</button>'}
     <details class="manager-optional business-record"><summary><span>Payment references (optional)</span></summary><div class="record-body"><p class="quiet">You can enter the totals above or list the payments below. If you list payments, the app adds them up for you.</p>${entrySection('payments','Payments',perTill?'Add UPI or card payments here.':'Add cash, UPI or card payments here.')}</div></details></section>
     ${perTill ? `<section id="manager-panel-till" class="card card-flow manager-panel" hidden>
       <h2>Close your till</h2>
-      <p>Enter cash collected, any cash expenses, and the cash you counted.</p>
+      <p>Enter cash from customers, any cash expenses, and the cash you count at the end.</p>
       <p id="manager-till-status" class="quiet" role="status">Checking tills…</p>
       <button id="manager-my-till" type="button" class="primary">My till</button>
     </section>` : `<section id="manager-panel-expenses" class="card card-flow manager-panel" hidden>
@@ -320,7 +320,7 @@ function showManagerEntry(active) {
     <section id="manager-panel-review" class="card card-flow manager-panel" hidden>
       <h2>Review and finish</h2><p>Check your entries before finishing the shift.</p>
       <details class="manager-optional business-record"><summary>Station totals</summary><div class="record-body">
-<dl class="key-values"><div><dt>Sales from the meters</dt><dd id="metered">—</dd></div>${fuelNames.map(fuel => `<div><dt>${managerFuelName(fuel)} sold</dt><dd id="manager-litres-${fuel}">—</dd></div>`).join('')}<div><dt>Total payments received</dt><dd id="collections-total">—</dd></div><div><dt>Payments minus sales</dt><dd id="collections-diff">—</dd></div></dl><p class="form-help">The owner records fuel given on credit and checks any difference.</p><dl class="key-values">${perTill ? '<div><dt>Opening cash</dt><dd id="opening-cash">—</dd></div>' : ""}<div><dt>Cash collected</dt><dd id="cash">—</dd></div><div><dt>Till expenses</dt><dd id="expenses">—</dd></div><div><dt>Expected cash</dt><dd id="expected">—</dd></div><div><dt>Counted cash</dt><dd id="counted">—</dd></div></dl><div class="result"><div><strong>Cash difference</strong><small>Cash you counted minus expected cash</small></div><output id="variance">—</output></div></div></details>
+<dl class="key-values"><div><dt>Sales from the meters</dt><dd id="metered">—</dd></div>${fuelNames.map(fuel => `<div><dt>${managerFuelName(fuel)} sold</dt><dd id="manager-litres-${fuel}">—</dd></div>`).join('')}<div><dt>Total payments received</dt><dd id="collections-total">—</dd></div><div><dt>Payments minus sales</dt><dd id="collections-diff">—</dd></div></dl><p class="form-help">The owner records fuel given on credit and checks any difference.</p><dl class="key-values">${perTill ? '<div><dt>Opening cash</dt><dd id="opening-cash">—</dd></div>' : ""}<div><dt>Cash from customers</dt><dd id="cash">—</dd></div><div><dt>Till expenses</dt><dd id="expenses">—</dd></div><div><dt>Expected cash</dt><dd id="expected">—</dd></div><div><dt>Cash counted at the end</dt><dd id="counted">—</dd></div></dl><div class="result"><div><strong>Cash difference</strong><small>Cash you counted minus expected cash</small></div><output id="variance">—</output></div></div></details>
       <button id="manager-review" class="primary" type="submit">${perTill ? "Review my work" : "Review entries"}</button>
     </section>
     ${errorbox}
@@ -716,7 +716,7 @@ async function reviewManagerWork(form, active, draft) {
   const dialog = moneyDialog("Review my work", `
     <p class="money-dialog-intro">Check your meter readings and cash count, then tap Finish my work.</p>
     ${rows ? `<div class="table-scroll"><table class="manager-review-table"><thead><tr><th>Nozzle</th><th>Opening</th><th>Closing</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}
-    <dl class="money-entry-details">${managerTestingSummary(form)}<div><dt>Counted cash</dt><dd>${money(till.counted)}</dd></div>
+    <dl class="money-entry-details">${managerTestingSummary(form)}<div><dt>Cash counted at the end</dt><dd>${money(till.counted)}</dd></div>
       <div><dt>Cash difference</dt><dd>${money(till.cash_difference)}</dd></div></dl>
     <form id="manager-finish-work" class="money-form">${errorbox}<button class="primary">Finish my work</button></form>`, true);
   bindForm("manager-finish-work", async () => {

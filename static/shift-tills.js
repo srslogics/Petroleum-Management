@@ -61,12 +61,15 @@ function showManagerTill(active, sharedForm, till, {expense, openingCash}) {
     value: amount(key), required,
   });
   const pages = till && !closed;
+  const cashLabel = "Cash from customers";
+  const countLabel = "Cash counted at the end";
+  const managerLabels = {cash: cashLabel, counted: countLabel};
   const dataFields = closed ? `<dl class="money-entry-details">${tillMoneyFields.map(([key, label]) =>
-    `<div><dt>${label}</dt><dd>${money(till[key])}</dd></div>`).join("")}</dl>` : !till ?
+    `<div><dt>${managerLabels[key] ?? label}</dt><dd>${money(till[key])}</dd></div>`).join("")}</dl>` : !till ?
     field("opening_cash", "Opening cash", true) : `
     <section data-till-step="cash">
-      <h3 tabindex="-1">Cash collected</h3>
-      ${field("cash", "Cash collected")}
+      <h3 tabindex="-1">Enter cash payments</h3>
+      ${field("cash", cashLabel)}
       <details class="business-record manager-optional">
         <summary>Opening cash and cash batches</summary><div class="record-body">
           ${field("opening_cash", "Opening cash", true)}
@@ -87,7 +90,7 @@ function showManagerTill(active, sharedForm, till, {expense, openingCash}) {
     <section data-till-step="count" hidden>
       <h3 tabindex="-1">Count the cash</h3>
       <p>Count all the cash in your till, including the cash you started with.</p>
-      ${field("counted", "Closing cash count")}
+      ${field("counted", countLabel)}
       <button type="button" id="manager-count-cash" class="secondary">Count notes and coins</button>
       <dl class="money-entry-details till-preview"><div><dt>Expected cash</dt><dd id="my-till-expected">—</dd></div>
         <div><dt>Difference</dt><dd id="my-till-difference">—</dd></div></dl>
