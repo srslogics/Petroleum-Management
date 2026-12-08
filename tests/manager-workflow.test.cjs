@@ -68,12 +68,23 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   const login=await context.request.post(origin+'/api/manager/login',{data:{email:'manager@demo.local',password:'ManagerDemo123!'}});assert.equal(login.status(),200);
   await page.goto(origin+'/manager');await page.getByRole('heading',{name:'Choose your shift',exact:true}).waitFor();
   const openingStock = page.getByRole('region', {name:'Daily opening stock'});
-  await openingStock.getByRole('button', {name:'Enter opening stock',exact:true}).click();
+  const enterStock = openingStock.getByRole('button', {name:'Enter opening stock',exact:true});
+  await openingStock.getByText('Not entered yet', {exact:true}).waitFor();
+  const desktopSummary = await openingStock.locator('.manager-stock-summary').boundingBox();
+  const desktopAction = await enterStock.boundingBox();
+  assert.ok(desktopAction.x >= desktopSummary.x + desktopSummary.width);
+  await page.setViewportSize({width:320, height:900});
+  assert.ok(await openingStock.evaluate(card => card.scrollWidth <= card.clientWidth + 1));
+  await enterStock.click();
   const stockForm = page.locator('#manager-opening-stock-form');
   await stockForm.getByLabel('Petrol opening stock (L)').fill('1500.25');
   await stockForm.getByLabel('Diesel opening stock (L)').fill('2000');
   await stockForm.getByRole('button', {name:'Save daily opening stock',exact:true}).click();
   await openingStock.getByText('2 edits left',{exact:true}).waitFor();
+  await openingStock.getByText('1,500.25 L', {exact:true}).waitFor();
+  await openingStock.getByText('2,000 L', {exact:true}).waitFor();
+  assert.ok(await openingStock.evaluate(card => card.scrollWidth <= card.clientWidth + 1));
+  await page.setViewportSize({width:1440, height:1000});
   // An existing shift stays on the previous cash workflow until it is submitted.
   assert.equal((await context.request.post(origin + '/api/manager/shift', {
     data:{openings:{1:'100',2:'200'}},

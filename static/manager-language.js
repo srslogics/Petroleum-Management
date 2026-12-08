@@ -15,6 +15,7 @@ Testing diesel (L)|जाँच में लगा डीज़ल (लीट�
 Enter the total litres used for testing during this shift. Leave blank if none.|इस शिफ्ट में जाँच के लिए इस्तेमाल हुए कुल लीटर भरें। अगर जाँच नहीं हुई, तो खाली छोड़ें।|या शिफ्टमध्ये चाचणीसाठी वापरलेले एकूण लिटर भरा. चाचणी झाली नसेल तर रिकामे सोडा.
 Daily opening stock|दिन की शुरुआत का स्टॉक|दिवसाच्या सुरुवातीचा साठा
 Loading opening stock…|शुरुआत का स्टॉक खुल रहा है…|सुरुवातीचा साठा उघडत आहे…
+Not entered yet|अभी नहीं भरा गया|अजून भरलेला नाही
 Opening stock has not been entered.|शुरुआत का स्टॉक अभी नहीं भरा गया है।|सुरुवातीचा साठा अजून भरलेला नाही.
 Opening stock is locked.|शुरुआत का स्टॉक लॉक है।|सुरुवातीचा साठा लॉक आहे.
 Enter opening stock|शुरुआत का स्टॉक भरें|सुरुवातीचा साठा भरा

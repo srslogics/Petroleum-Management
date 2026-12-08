@@ -1,8 +1,29 @@
 .opening-reading-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
 .manager-entry-pages { max-width: 52rem; }
 .manager-entry-pages .page-heading { margin-bottom: 1rem; }
-.manager-opening-stock { max-width: 56rem; margin-bottom: 1rem; }
-.manager-opening-stock small { display: inline-block; margin-inline-start: .5rem; }
+.card.manager-opening-stock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .55rem 1rem;
+  max-width: 56rem;
+  margin-bottom: 1rem;
+  padding: .75rem 1rem;
+}
+.manager-stock-summary { flex: 1 1 13rem; min-width: 0; }
+.manager-stock-summary h2 { font-size: var(--text-body); }
+.manager-stock-date, .manager-stock-volumes, .manager-stock-volumes > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .1rem .55rem;
+}
+.manager-stock-date { margin-top: .15rem; }
+.manager-stock-date span { border-inline-start: 1px solid var(--line); padding-inline-start: .55rem; }
+.manager-stock-volumes { margin: .3rem 0 0; column-gap: 1rem; font-size: var(--text-small); }
+.manager-stock-volumes dt, .manager-stock-action small { color: var(--muted); }
+.manager-stock-volumes dd { margin: 0; font-weight: var(--weight-semibold); }
+.manager-stock-action { display: grid; justify-items: start; gap: .2rem; }
+.manager-stock-action:empty { display: none; }
 #manager-choose-shift { margin-bottom: 1rem; }
 .manager-step-progress { margin-bottom: .5rem; color: var(--muted); font-size: var(--text-small); }
 .manager-page-actions { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: .75rem; }
