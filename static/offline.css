@@ -7,3 +7,5 @@ a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px
 a:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 
 main > :is(h1, p, a) { margin-top: 1.25rem; }
+
+.offline-role { font-size: var(--text-small); font-weight: var(--weight-semibold); }

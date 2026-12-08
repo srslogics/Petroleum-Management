@@ -113,6 +113,10 @@ body:has(.auth-page) { padding-bottom: 0; }
 .auth-footer .install-bar > span { display: none; }
 .auth-footer .install-bar button { border-color: transparent; background: transparent; }
 
+@media (display-mode: standalone) {
+  .auth-footer .auth-switch-app { display: none; }
+}
+
 @media (max-width: 680px) {
   .auth-page {
     grid-template-columns: minmax(0, 1fr);

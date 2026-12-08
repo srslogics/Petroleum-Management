@@ -328,7 +328,7 @@ No figures available for this shift|इस शिफ्ट की कोई फ�
 Close dialog|यह विंडो बंद करें|ही विंडो बंद करा
 Try again|फिर कोशिश करें|पुन्हा प्रयत्न करा
 Connect to your station|इंटरनेट से जुड़ें|इंटरनेटशी जोडा
-Turn on Wi-Fi or mobile data and tap Try again. If you were sending the shift to the owner, check whether it went through before trying again.|Wi-Fi या मोबाइल डेटा चालू करें और फिर कोशिश करें दबाएँ। शिफ्ट भेज रहे थे तो दोबारा भेजने से पहले देखें कि वह भेजी गई या नहीं।|Wi-Fi किंवा मोबाइल डेटा सुरू करून पुन्हा प्रयत्न करा दाबा. शिफ्ट पाठवत असाल तर पुन्हा पाठवण्याआधी ती गेली का ते पाहा.
+Turn on Wi-Fi or mobile data and tap Try again. If you were saving something, check whether it went through before trying again.|Wi-Fi या मोबाइल डेटा चालू करें और फिर कोशिश करें दबाएँ। अगर कुछ सेव कर रहे थे, तो दोबारा कोशिश से पहले देखें कि वह सेव हुआ या नहीं।|Wi-Fi किंवा मोबाइल डेटा सुरू करा आणि पुन्हा प्रयत्न करा दाबा. काही जतन करत असाल तर पुन्हा प्रयत्न करण्याआधी ते जतन झाले का ते पाहा.
 This tab has unsaved till entries.|इस स्क्रीन पर कैश की जानकारी अभी सेव नहीं हुई है।|या स्क्रीनवरची रोख रक्कम अजून जतन झाली नाही.
 Checking tills…|कैश बॉक्स देख रहे हैं…|कॅश बॉक्स तपासत आहोत…
 Unsaved entries restored from this tab.|इस स्क्रीन की बाकी जानकारी वापस आ गई है।|या स्क्रीनवरची न जतन केलेली माहिती परत आली आहे.
@@ -343,8 +343,8 @@ Request|सवाल|प्रश्न
 Manager response|मैनेजर का जवाब|मॅनेजरचे उत्तर
 Owner resolution|मालिक का जवाब|मालकाचे उत्तर
 Install Tuljai Petroleum|Tuljai Petroleum ऐप इंस्टॉल करें|Tuljai Petroleum ॲप इन्स्टॉल करा
-Open this app in Safari. Tap Share, then Add to Home Screen, then Add. You can open the app from its new icon.|Safari में ऐप खोलें। Share, फिर Add to Home Screen और फिर Add दबाएँ। होम स्क्रीन पर नए निशान से ऐप खोलें।|Safari मध्ये ॲप उघडा. Share, मग Add to Home Screen आणि Add दाबा. होम स्क्रीनवरील नवीन चिन्हातून ॲप उघडा.
-Open your browser menu and tap Install app or Add to Home screen. If you can’t see either option, try opening this page in Chrome.|ब्राउज़र का मेन्यू खोलें। Install app या Add to Home screen दबाएँ। ये विकल्प न दिखें तो यह पेज Chrome में खोलें।|ब्राउझरचा मेनू उघडा. Install app किंवा Add to Home screen दाबा. हे पर्याय दिसत नसतील तर हे पान Chrome मध्ये उघडा.
+Open this page in Safari. Tap Share, then Add to Home Screen, then Add. Open Tuljai Manager from its new icon.|यह पेज Safari में खोलें। Share, फिर Add to Home Screen और फिर Add दबाएँ। होम स्क्रीन पर नए Tuljai Manager आइकन से ऐप खोलें।|हे पान Safari मध्ये उघडा. Share, मग Add to Home Screen आणि Add दाबा. होम स्क्रीनवरील नवीन Tuljai Manager चिन्हातून ॲप उघडा.
+Open your browser menu and tap Install app or Add to Home screen to install Tuljai Manager.|Tuljai Manager इंस्टॉल करने के लिए ब्राउज़र मेन्यू में Install app या Add to Home screen दबाएँ।|Tuljai Manager इन्स्टॉल करण्यासाठी ब्राउझरच्या मेनूमध्ये Install app किंवा Add to Home screen दाबा.
 Offline · Reconnect before saving changes. Keep this page open to retain your entries.|इंटरनेट बंद है। जानकारी सेव करने के लिए इंटरनेट चालू करें। तब तक यह पेज खुला रखें।|इंटरनेट बंद आहे. माहिती जतन करण्यासाठी इंटरनेट सुरू करा. तोपर्यंत हे पान उघडे ठेवा.
 Loading Tuljai Petroleum…|Tuljai Petroleum खुल रहा है…|Tuljai Petroleum उघडत आहे…
 Scan a QR code|Scan a QR code (QR कोड स्कैन करें)|Scan a QR code (QR कोड स्कॅन करा)

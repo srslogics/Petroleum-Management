@@ -118,17 +118,23 @@ class WorkflowTest(unittest.TestCase):
         self.assertLess(len(compressed), len(identity) // 2)
 
     def test_pwa_role_manifests_and_offline_assets(self):
+        app_icons = {}
         for role in ("owner", "manager"):
             manifest = self.expect(200, f"/{role}.webmanifest")
             # Browser fixture returns non-application/json bodies as bytes.
             manifest = json.loads(manifest)
-            self.assertEqual((manifest["id"], manifest["start_url"], manifest["display"]),
-                             ("/" + role, "/" + role, "standalone"))
+            self.assertEqual((manifest["id"], manifest["start_url"], manifest["scope"], manifest["display"]),
+                             ("/" + role, "/" + role, "/" + role, "standalone"))
             page = self.expect(200, "/" + role).decode()
             self.assertIn(f'/{role}.webmanifest?v=', page)
-            self.assertIn('rel="apple-touch-icon"', page)
+            self.assertIn(f'rel="apple-touch-icon" href="/icons/{role}-192.png?v=', page)
+            offline = self.expect(200, f"/offline.html?app={role}").decode()
+            self.assertIn(manifest["short_name"], offline)
+            self.assertIn(f'/icons/{role}-192.png', offline)
+            app_icons[role] = {icon["src"] for icon in manifest["icons"]}
             for icon in manifest["icons"]:
                 self.assertTrue(self.expect(200, icon["src"]).startswith(b"\x89PNG"))
+        self.assertFalse(app_icons["owner"] & app_icons["manager"])
         self.expect(200, "/offline.html")
         self.expect(200, "/offline.css")
         self.expect(200, "/typography.css")

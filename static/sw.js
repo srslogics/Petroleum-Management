@@ -1,33 +1,45 @@
 "use strict";
 
-const OFFLINE_CACHE = "tuljai-offline-v6";
-const OFFLINE_PAGE = "/offline.html";
-const OFFLINE_FILES = [OFFLINE_PAGE, "/manager-language.js", "/theme.css", "/offline.css", "/typography.css", "/fonts/inter-latin.woff2", "/fonts/inter-latin-ext.woff2", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/apple-touch-icon.png"];
+const appPath = new URL(self.registration.scope).pathname;
+const app = appPath.slice(1);
 
-self.addEventListener("install", event => {
-  event.waitUntil(caches.open(OFFLINE_CACHE).then(cache => cache.addAll(OFFLINE_FILES)).then(() => self.skipWaiting()));
-});
+if (app === "owner" || app === "manager") {
+  const cachePrefix = "tuljai-offline-" + app + "-";
+  const offlineCache = cachePrefix + "v1";
+  const offlinePage = "/offline.html?app=" + app;
+  const offlineFiles = [
+    offlinePage, "/theme.css", "/offline.css", "/typography.css",
+    "/fonts/inter-latin.woff2", "/fonts/inter-latin-ext.woff2", "/icons/" + app + "-192.png",
+    ...(app === "manager" ? ["/manager-language.js"] : []),
+  ];
 
-self.addEventListener("activate", event => {
-  event.waitUntil(
-    caches.keys().then(keys => Promise.all(
-      keys.filter(key => key.startsWith("tuljai-offline-") && key !== OFFLINE_CACHE).map(key => caches.delete(key))
-    )).then(() => self.clients.claim())
-  );
-});
+  self.addEventListener("install", event => {
+    event.waitUntil(caches.open(offlineCache).then(cache => cache.addAll(offlineFiles)).then(() => self.skipWaiting()));
+  });
 
-self.addEventListener("fetch", event => {
-  const {request} = event;
-  const url = new URL(request.url);
-  if (request.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
+  self.addEventListener("activate", event => {
+    event.waitUntil(caches.keys().then(keys => Promise.all(keys
+      .filter(key => key.startsWith(cachePrefix) && key !== offlineCache).map(key => caches.delete(key))))
+      .then(() => self.clients.claim()));
+  });
 
-  // Cache only the public offline screen and its unversioned assets.
-  if (request.mode === "navigate" && ["/", "/owner", "/manager"].includes(url.pathname)) {
-    event.respondWith(fetch(request).catch(async () => {
-      const fallback = await caches.match(OFFLINE_PAGE);
-      return fallback || Response.error();
-    }));
-  } else if (!url.search && OFFLINE_FILES.includes(url.pathname)) {
-    event.respondWith(caches.match(request).then(cached => cached || fetch(request)));
-  }
-});
+  self.addEventListener("fetch", event => {
+    const {request} = event;
+    const url = new URL(request.url);
+    if (request.method !== "GET" || url.origin !== self.location.origin) return;
+
+    // Keep only public offline assets. Signed-in pages and API responses always use the network.
+    if (request.mode === "navigate" && url.pathname === appPath) {
+      event.respondWith(fetch(request).catch(async () => {
+        const cache = await caches.open(offlineCache);
+        return await cache.match(offlinePage) || Response.error();
+      }));
+    } else if (offlineFiles.includes(url.pathname + url.search)) {
+      event.respondWith(caches.open(offlineCache).then(async cache => await cache.match(request) || fetch(request)));
+    }
+  });
+} else {
+  // Retire older installs that used one registration for the whole site.
+  self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
+  self.addEventListener("activate", event => event.waitUntil(self.registration.unregister()));
+}

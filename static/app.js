@@ -25,6 +25,7 @@ const businessDay = (value, dateStyle = "long") => new Intl.DateTimeFormat("en-I
 }).format(new Date(value + "T00:00:00+05:30"));
 
 const roleTitle = role === "owner" ? "Owner App" : "Station Manager App";
+const isInstalledApp = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 let session;
 let selectedDate;
 let lastSubmission;
@@ -91,7 +92,7 @@ function authPage(content) {
     </aside>
     <div class="auth-content">${content}</div>
     <footer class="auth-footer">
-      <a href="/${owner ? "manager" : "owner"}">${owner ? "Manager sign-in" : "Owner sign-in"}</a>
+      ${isInstalledApp() ? "" : `<a class="auth-switch-app" href="/${owner ? "manager" : "owner"}">${owner ? "Manager sign-in" : "Owner sign-in"}</a>`}
       ${managerLanguagePicker()}
       <div id="auth-install"></div>
     </footer>
