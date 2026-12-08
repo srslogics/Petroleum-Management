@@ -185,6 +185,8 @@ test('typography stays consistent across roles, reports, phone layouts and offli
   await audit('manager-nozzle-selection');
   await page.getByRole('button',{name:'Enter opening readings',exact:true}).click();
   await audit('manager-opening-readings');
+  await page.locator('[name="opening_1"]').fill('110');
+  await page.locator('[name="opening_2"]').fill('210');
   await page.getByRole('button',{name:'Enter opening cash',exact:true}).click();
   await audit('manager-opening-cash');
   await page.getByRole('button',{name:'Open shift',exact:true}).click();

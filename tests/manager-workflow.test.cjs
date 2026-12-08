@@ -585,23 +585,21 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await page.getByRole('heading', {name:'Choose your shift', exact:true}).waitFor();
   await page.getByText('The previous shift has already been submitted.', {exact:true}).waitFor();
 
-  async function openPersonalShift(tab, machine, nozzle, slot, correctedOpening) {
+  async function openPersonalShift(tab, machine, nozzle, slot, opening) {
     await shiftChoice(tab, slot).check();
     await tab.getByRole('button', {name:'Choose nozzles', exact:true}).click();
     await tab.locator('[data-setup-step="2"]').getByText(machine, {exact:true}).click();
     await tab.getByRole('checkbox', {name:nozzle, exact:true}).check();
     await tab.getByRole('button', {name:'Enter opening readings', exact:true}).click();
-    if (correctedOpening) {
-      const reading = tab.getByRole('spinbutton', {name:'Opening reading (L)', exact:true});
-      assert.equal(await reading.inputValue(), '125');
-      await reading.fill('');
-      await tab.getByRole('button', {name:'Enter opening cash', exact:true}).click();
-      assert.ok(await reading.isVisible(), 'A cleared reading is required');
-      await reading.fill(correctedOpening);
-      await tab.getByRole('button', {name:'Refresh readings', exact:true}).click();
-      await tab.getByText('Latest opening readings loaded.', {exact:true}).waitFor();
-      assert.equal(await reading.inputValue(), correctedOpening);
-    }
+    const reading = tab.getByRole('spinbutton', {name:'Opening reading (L)', exact:true});
+    assert.equal(await reading.inputValue(), '');
+    await tab.getByText('Previous closing reading', {exact:true}).locator('..').filter({visible: true}).waitFor();
+    await tab.getByRole('button', {name:'Enter opening cash', exact:true}).click();
+    assert.ok(await reading.isVisible(), 'A manual reading is required');
+    await reading.fill(opening);
+    await tab.getByRole('button', {name:'Refresh readings', exact:true}).click();
+    await tab.getByText('Latest opening readings loaded.', {exact:true}).waitFor();
+    assert.equal(await reading.inputValue(), opening);
     await tab.getByRole('button', {name:'Enter opening cash', exact:true}).click();
     await tab.getByRole('button', {name:'Open shift', exact:true}).click();
     await tab.getByRole('heading', {name:'Shift entries', exact:true}).waitFor();
@@ -609,8 +607,8 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
 
   await second.reload();
   await second.getByRole('heading', {name:'Choose your shift', exact:true}).waitFor();
-  await openPersonalShift(page, 'M1 · Machine 1', 'M1-N1 · MS (Petrol)', '1');
-  await openPersonalShift(second, 'High-flow pump', 'M2-N2 · HSD (Diesel)', '1');
+  await openPersonalShift(page, 'M1 · Machine 1', 'M1-N1 · MS (Petrol)', '1', '120');
+  await openPersonalShift(second, 'High-flow pump', 'M2-N2 · HSD (Diesel)', '1', '800.5');
   await page.getByLabel('M1-N1 closing reading (L)').fill('125');
   await managerPage(page, 'till');
   await page.getByRole('button', {name:'My till', exact:true}).click();

@@ -611,8 +611,14 @@ class WorkflowTest(unittest.TestCase):
         self.assertFalse(self.expect(200, path + "/finish-work", {"action": "finish", "draft_version": 1})["closed"])
         self.browser.application = validator(create_app(self.database, env={}))
         self.assertIsNone(self.expect(200, root + "?mode=personal")["active"])
-        following = self.expect(200, root, {"independent": True, "opening_cash": 0, "nozzle_ids": [1]})
-        self.assertEqual(following["nozzles"][0]["opening"], 105000)
+        next_shift = {"independent": True, "opening_cash": 0, "nozzle_ids": [1]}
+        self.expect(400, root, next_shift)
+        self.expect(400, root, next_shift | {"opening_changes": {"1": {"previous": 105000, "reading": ""}}})
+        following = self.expect(200, root, next_shift | {
+            "opening_changes": {"1": {"previous": 105000, "reading": "105"}},
+        })
+        nozzle = following["nozzles"][0]
+        self.assertEqual((nozzle["opening"], nozzle["opening_source"], nozzle["carried"]), (105000, "manager", False))
 
     def test_finish_work_closes_a_complete_station_shift(self):
         self.login()

@@ -381,7 +381,9 @@ Open a machine and tick the nozzles you will use.|मशीन खोलें �
 Ask the owner to add nozzles in Station settings.|मालिक से कहें कि स्टेशन सेटिंग में नोज़ल जोड़ें।|मालकाला स्टेशनच्या सेटिंगमध्ये नोझल जोडायला सांगा.
 Enter opening readings|शुरू की रीडिंग भरें|सुरुवातीचे रीडिंग भरा
 Check the readings shown. Enter any missing readings before you start selling fuel.|दिख रही रीडिंग जाँचें। जो रीडिंग खाली हैं, उन्हें बिक्री शुरू करने से पहले भरें।|दिसणारे रीडिंग तपासा. विक्री सुरू करण्याआधी रिकामे रीडिंग भरा.
-Check each meter. If the number is different, enter the number on the meter.|हर मीटर की रीडिंग देखें। अगर नंबर अलग है, तो मीटर पर दिख रहा नंबर भरें।|प्रत्येक मीटरचे रीडिंग पाहा. नंबर वेगळा असेल तर मीटरवर दिसणारा नंबर भरा.
+Enter the reading shown on each meter before you start selling fuel.|ईंधन बेचने से पहले हर मीटर पर दिख रही रीडिंग भरें।|इंधन विकायला सुरुवात करण्यापूर्वी प्रत्येक मीटरवर दिसणारे रीडिंग भरा.
+Previous closing reading|पिछली शिफ्ट की आखिरी रीडिंग|मागील शिफ्टचे शेवटचे रीडिंग
+Enter the opening readings for the nozzles you selected.|चुने हुए नोज़ल की शुरू की रीडिंग भरें।|निवडलेल्या नोझलचे सुरुवातीचे रीडिंग भरा.
 There is no open shift yet. Choose your shift to start.|अभी कोई शिफ्ट नहीं चल रही। शुरू करने के लिए अपनी शिफ्ट चुनें।|सध्या शिफ्ट चालू नाही. सुरू करण्यासाठी तुमची शिफ्ट निवडा.
 The station shift changed. Check the shift before continuing.|स्टेशन की शिफ्ट बदल गई। आगे जाने से पहले शिफ्ट जाँचें।|स्टेशनची शिफ्ट बदलली आहे. पुढे जाण्याआधी शिफ्ट तपासा.
 Your work is finished|आपका काम पूरा हो गया|तुमचे काम पूर्ण झाले

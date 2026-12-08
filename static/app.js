@@ -402,7 +402,7 @@ function showManager(state, {
   const missingRates = fuelNames.some(fuel => !rates[fuel]);
   const editable = nozzles.filter(nozzle => !active || nozzle.opening === null);
   const editableIds = new Set(editable.map(nozzle => nozzle.id));
-  const openingValue = nozzle => nozzle.opening === null ? "" : decimal(nozzle.opening, 1000);
+  const openingValue = nozzle => active && nozzle.opening !== null ? decimal(nozzle.opening, 1000) : undefined;
   const afterShift = state.last?.id ?? null;
   const payment = openingCash ?? (hasTill ? decimal(active.my_till_opening_cash, 100) : "0.00");
   let step = canResume ? 1 : startStep;
@@ -451,14 +451,15 @@ function showManager(state, {
       <section class="card card-flow" data-setup-step="3" hidden>
         <h2 tabindex="-1">Opening readings</h2>
         <p>${active ? "Check the readings shown. Enter any missing readings before you start selling fuel." :
-          "Check each meter. If the number is different, enter the number on the meter."}</p>
+          "Enter the reading shown on each meter before you start selling fuel."}</p>
         <div class="nozzle-list">${managerMachineSections(nozzles, nozzle => `<div class="nozzle-row" data-setup-nozzle="${nozzle.id}">
           <div><strong translate="no">${safe(nozzle.code)}</strong> ${managerFuelTag(nozzle.fuel)}
-            <small>${nozzle.opening_source === "manager" ? `Saved by ${safe(nozzle.opening_saved_by)} · ${volume(nozzle.opening)}`
-              : nozzle.opening_source === "owner" ? "Set by owner" : nozzle.opening === null ? "Needs a reading" : "Carried forward"}</small></div>
+            <small><span>${nozzle.opening_source === "manager" ? `Saved by ${safe(nozzle.opening_saved_by)}`
+              : nozzle.opening_source === "owner" ? "Set by owner" : nozzle.opening === null ? "Needs a reading"
+                : active ? "Carried forward" : "Previous closing reading"}</span>${nozzle.opening === null ? "" : ` · ${volume(nozzle.opening)}`}</small></div>
           ${numberField("Opening reading (L)", "opening_" + nozzle.id, {
             step: "0.001", readonly: !editableIds.has(nozzle.id), placeholder: "Enter meter reading",
-            value: unsaved[nozzle.id] ?? (openingValue(nozzle) || undefined),
+            value: unsaved[nozzle.id] ?? openingValue(nozzle),
           })}
         </div>`)}</div>
         <div class="opening-reading-actions">
@@ -505,11 +506,11 @@ function showManager(state, {
     if (focus) form.querySelector(`[data-setup-step="${step}"] h2`).focus();
   };
 
-  const changes = (includeUnchanged = false) => {
+  const changes = () => {
     const selected = selection();
     return Object.fromEntries(editable.filter(nozzle => selected.has(nozzle.id)).flatMap(nozzle => {
       const value = form.elements["opening_" + nozzle.id].value;
-      return value !== "" && (includeUnchanged || value !== openingValue(nozzle))
+      return value !== ""
         ? [[nozzle.id, {reading: value, previous: nozzle.opening}]] : [];
     }));
   };
@@ -574,7 +575,7 @@ function showManager(state, {
     if (step !== 4 || !selection().size || !readingsValid()) return;
     const selected = selection();
     if (!form.elements.opening_cash.reportValidity()) return;
-    const opening_changes = changes(!active);
+    const opening_changes = changes();
     try {
       const values = {
         nozzle_ids: [...selected],
