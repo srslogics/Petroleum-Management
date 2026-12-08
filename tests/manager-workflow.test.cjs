@@ -397,7 +397,8 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   assert.equal(await second.getByLabel('UPI collected (₹)').inputValue(), '1220');
 
   await managerPage(page, 'collections');
-  assert.equal(await page.getByLabel('Cash collected (₹)', {exact:true}).count(), 0);
+  await page.getByRole('heading', {name:'UPI, card, HP Pay and DT Plus', exact:true}).waitFor();
+  assert.equal(await page.getByLabel('Cash from customers (₹)', {exact:true}).count(), 0);
   await managerPage(page, 'review');await page.getByRole('button', {name:'Review my work', exact:true}).click();
   await page.locator('#close-shift .form-error').getByText('Open My till and close your till before finishing.', {exact:true}).waitFor();
 
@@ -405,7 +406,7 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
     await managerPage(tab, 'till');
     await tab.getByRole('button', {name:'My till', exact:true}).click();
   }));
-  await review.getByLabel('Cash collected (₹)', {exact:true}).fill('500');
+  await review.getByLabel('Cash from customers (₹)', {exact:true}).fill('500');
   await review.getByRole('button', {name:'Next', exact:true}).click();
   await review.getByLabel('Till expenses (₹)', {exact:true}).fill('50');
   await review.getByRole('button', {name:'Next', exact:true}).click();
@@ -416,11 +417,11 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await personalCount.getByRole('button', {name:'Use counted total', exact:true}).click();
   await review.getByText('₹550.00', {exact:true}).waitFor();
   await review.getByText('-₹5.00', {exact:true}).waitFor();
-  await secondTill.getByLabel('Cash collected (₹)', {exact:true}).fill('250');
+  await secondTill.getByLabel('Cash from customers (₹)', {exact:true}).fill('250');
   await secondTill.getByRole('button', {name:'Next', exact:true}).click();
   assert.equal(await secondTill.getByLabel('Till expenses (₹)', {exact:true}).inputValue(), '10.00');
   await secondTill.getByRole('button', {name:'Next', exact:true}).click();
-  await secondTill.getByLabel('Closing cash count (₹)', {exact:true}).fill('445');
+  await secondTill.getByLabel('Cash counted at the end (₹)', {exact:true}).fill('445');
   await secondTill.getByText('₹440.00', {exact:true}).waitFor();
   await secondTill.getByText('₹5.00', {exact:true}).waitFor();
   assert.ok(await second.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
@@ -435,7 +436,7 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await secondTill.getByText('Unsaved entries restored from this tab.', {exact:true}).waitFor();
   await secondTill.getByRole('button', {name:'Next', exact:true}).click();
   await secondTill.getByRole('button', {name:'Next', exact:true}).click();
-  assert.equal(await secondTill.getByLabel('Closing cash count (₹)', {exact:true}).inputValue(), '445');
+  assert.equal(await secondTill.getByLabel('Cash counted at the end (₹)', {exact:true}).inputValue(), '445');
   await Promise.all([review, secondTill].map(drawer => drawer.getByRole('button', {name:'Close till', exact:true}).click()));
   await Promise.all([review, secondTill].map(drawer => drawer.waitFor({state:'hidden'})));
   await openShift.getByRole('button', {name:'Refresh status'}).click();
@@ -614,7 +615,7 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await page.getByRole('button', {name:'My till', exact:true}).click();
   await review.getByRole('button', {name:'Next', exact:true}).click();
   await review.getByRole('button', {name:'Next', exact:true}).click();
-  await review.getByLabel('Closing cash count (₹)', {exact:true}).fill('0');
+  await review.getByLabel('Cash counted at the end (₹)', {exact:true}).fill('0');
   await review.getByRole('button', {name:'Close till', exact:true}).click();
   await review.waitFor({state:'hidden'});
   await managerPage(page, 'review');
