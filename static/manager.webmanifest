@@ -1,23 +1,23 @@
 {
   "id": "/manager",
   "name": "Tuljai Petroleum \u00b7 Station Manager",
-  "short_name": "Tuljai Station Manager",
-  "description": "Petrol and Diesel station operations for Tuljai Realtors & Petroleum.",
+  "short_name": "Tuljai Manager",
+  "description": "Enter shift readings, payments, stock and bills.",
   "lang": "en-IN",
   "start_url": "/manager",
-  "scope": "/",
+  "scope": "/manager",
   "display": "standalone",
   "background_color": "#f0f5fa",
-  "theme_color": "#0c223c",
+  "theme_color": "#073d4b",
   "icons": [
     {
-      "src": "/icons/icon-192.png",
+      "src": "/icons/manager-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-512.png",
+      "src": "/icons/manager-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"

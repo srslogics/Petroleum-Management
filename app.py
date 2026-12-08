@@ -227,6 +227,11 @@ CREATE TABLE IF NOT EXISTS reviews (
 SCHEMA += OUTGOING_SCHEMA + DRAFT_SCHEMA + AUTOMATION_SCHEMA + MFA_SCHEMA + CONTACTS_SCHEMA + FINANCIAL_SCHEMA + ITEM_SCHEMA
 SCHEMA += TILL_SCHEMA + BILL_SCHEMA
 
+INSTALL_APPS = {
+    "owner": ("Tuljai Owner", "#10213c"),
+    "manager": ("Tuljai Manager", "#073d4b"),
+}
+
 STATIC_FILES = {
     "/theme.css": "text/css",
     "/manager-language.js": "text/javascript",
@@ -248,6 +253,7 @@ STATIC_FILES = {
     "/manager.webmanifest": "application/manifest+json",
     "/icons/icon-192.png": "image/png", "/icons/icon-512.png": "image/png",
     "/icons/apple-touch-icon.png": "image/png",
+    **{f"/icons/{role}-{size}.png": "image/png" for role in INSTALL_APPS for size in (192, 512)},
 }
 
 
@@ -2579,6 +2585,12 @@ class Request:
                 return review_shift(db, user, shift_id, data)
         fail("Page not found.", 404)
 
+    def install_branding(self, body, role):
+        title, color = INSTALL_APPS[role]
+        return (body.replace(b"__INSTALL_TITLE__", title.encode())
+                .replace(b"__INSTALL_COLOR__", color.encode())
+                .replace(b"__INSTALL_ICON__", f"/icons/{role}-192.png".encode()))
+
     def dispatch(self):
         method = self.environ["REQUEST_METHOD"]
         path = self.environ["PATH_INFO"]
@@ -2606,6 +2618,12 @@ class Request:
                 fail("Page not found.", 404)
             if path == "/healthz":
                 return 200, b'{"ok":true}', json_type, None
+            if path == "/offline.html":
+                requested_role = parse_qs(self.environ.get("QUERY_STRING", "")).get("app", ["owner"])[0]
+                role = requested_role if requested_role in INSTALL_APPS else "owner"
+                language = b'<script src="/manager-language.js" defer></script>' if role == "manager" else b""
+                body = self.install_branding(self.assets[path][0], role).replace(b"__OFFLINE_LANGUAGE__", language)
+                return 200, body, "text/html; charset=utf-8", None
             if path in STATIC_FILES:
                 body = self.assets[path][0]
                 content_type = STATIC_FILES[path]
@@ -2613,7 +2631,7 @@ class Request:
                     content_type += "; charset=utf-8"
                 return 200, body, content_type, None
             if path in ("/", "/manager", "/owner"):
-                body = self.assets["index"][0]
+                body = self.install_branding(self.assets["index"][0], "manager" if path == "/manager" else "owner")
                 titles = {
                     "/": ("Tuljai Realtors & Petroleum", "Petrol and Diesel station management for Tuljai Realtors & Petroleum."),
                     "/owner": ("Tuljai Petroleum | Owner App", "View daily fuel sales, payments, stock and shift reports."),

@@ -216,15 +216,40 @@ test('typography stays consistent across roles, reports, phone layouts and offli
     await navigator.serviceWorker.ready;
     if (!navigator.serviceWorker.controller) await new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange',resolve,{once:true}));
   });
-  const cachedFonts = await page.evaluate(async () => Promise.all(['/fonts/inter-latin.woff2','/fonts/inter-latin-ext.woff2'].map(async file => {
-    const response = await caches.match(file); return response?.ok && (await response.arrayBuffer()).byteLength > 0;
-  })));
-  assert.deepEqual(cachedFonts,[true,true]);
+  const ownerPwa = await context.newPage();
+  await ownerPwa.goto(origin + '/owner');
+  await ownerPwa.waitForFunction(() => navigator.serviceWorker.controller);
+  const scopes = await ownerPwa.evaluate(async () => {
+    const entries = await navigator.serviceWorker.getRegistrations();
+    return entries.map(entry => new URL(entry.scope).pathname).sort();
+  });
+  assert.deepEqual(scopes, ['/manager', '/owner']);
+  for (const [appTab, path, name] of [[ownerPwa, '/owner', 'Tuljai Owner'], [page, '/manager', 'Tuljai Manager']]) {
+    const manifest = await appTab.evaluate(async () => (await fetch(document.querySelector('link[rel="manifest"]').href)).json());
+    assert.equal(manifest.scope, path);
+    assert.equal(manifest.short_name, name);
+    assert.equal(await appTab.evaluate(async () => new URL((await navigator.serviceWorker.ready).scope).pathname), path);
+  }
+  const cached = await page.evaluate(async () => {
+    const keys = await caches.keys();
+    return Promise.all(['owner', 'manager'].map(async role => {
+      const cache = await caches.open(keys.find(key => key.startsWith('tuljai-offline-' + role + '-')));
+      const other = role === 'owner' ? 'manager' : 'owner';
+      return [Boolean(await cache.match('/offline.html?app=' + role)),
+        Boolean(await cache.match('/offline.html?app=' + other)),
+        Boolean(await cache.match('/fonts/inter-latin.woff2'))];
+    }));
+  });
+  assert.deepEqual(cached, [[true, false, true], [true, false, true]]);
   await context.setOffline(true);
-  await page.goto(origin+'/owner');
+  await ownerPwa.goto(origin + '/owner');
+  await ownerPwa.getByText('Tuljai Owner', {exact:true}).waitFor();
+  await page.goto(origin + '/manager');
+  await page.getByText('Tuljai Manager', {exact:true}).waitFor();
   await page.getByRole('heading',{name:'Connect to your station'}).waitFor();
   await audit('offline');
   assert.equal(await page.locator('html').evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(240, 245, 250)');
   await context.setOffline(false);
+  await ownerPwa.close();
   assert.deepEqual(failures,[]);
 });
