@@ -678,6 +678,8 @@ def start_shift(db, user, body):
         for nozzle in setup["nozzles"]:
             key = str(nozzle["id"])
             label = f'{nozzle["code"]} opening reading'
+            if independent and key not in changes and manual.get(key) in (None, ""):
+                fail("Enter the opening readings for the nozzles you selected.")
             if key in changes:
                 change = mapping(changes[key], label, ("previous", "reading"))
                 previous = change.get("previous")
@@ -686,11 +688,12 @@ def start_shift(db, user, body):
                 if previous != nozzle["opening"]:
                     fail(f'{nozzle["code"]} has a new opening reading. Go back and tap Refresh readings.', 409)
                 reading = number(change.get("reading"), 3, label)
-                if reading != previous:
-                    nozzle.update(opening=reading, opening_source="manager", opening_saved_by=user["name"])
-            elif independent and nozzle["opening"] is not None and key in manual:
-                if number(manual[key], 3, "opening reading") != nozzle["opening"]:
+                nozzle.update(opening=reading, opening_source="manager", opening_saved_by=user["name"])
+            elif independent:
+                reading = number(manual[key], 3, label)
+                if nozzle["opening"] is not None and reading != nozzle["opening"]:
                     fail("A nozzle opening changed. Refresh readings before starting.", 409)
+                nozzle.update(opening=reading, opening_source="manager", opening_saved_by=user["name"])
             nozzle["carried"] = nozzle["opening"] is not None and not nozzle.get("opening_source")
             if nozzle["opening"] is None:
                 nozzle["opening"] = number(manual.get(key), 3, label, optional=allow_pending and not independent)
