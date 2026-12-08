@@ -31,6 +31,8 @@ TILL_DATA_FIELDS = ("opening_cash", "cash", "expenses", "counted", "expense_note
 
 def save_till(db, shift_id, manager_id, data, *, closed_at=None):
     values = {key: data[key] for key in TILL_DATA_FIELDS}
+    if data.get("cash_from_count"):
+        values["cash_from_count"] = True
     db.execute("""UPDATE shift_tills SET data_json = ?, closed_at = ?, version = version + 1
                   WHERE shift_id = ? AND manager_id = ?""", (json.dumps(values), closed_at, shift_id, manager_id))
 
@@ -112,16 +114,21 @@ def till_route(db, user, method, shift_id, body, *, fail, number, note, mapping,
                 del entries["deliveries"]
                 if any(entry["method"] != "cash" or entry["party"] for entry in entries["payments"]):
                     fail("Use cash batches for this till. Enter UPI and card in the shared shift.")
+                counted = number(body.get("counted"), 2, "closing cash count", optional=action == "save")
+                use_count = body.get("cash_from_count") is True or mine.get("cash_from_count", False)
                 data = {
                     "opening_cash": number(body.get("opening_cash"), 2, "opening cash"),
                     "cash": sum(row["amount"] for row in entries["payments"]) if entries["payments"] else
                             number(body.get("cash"), 2, "cash collected", optional=True) or 0,
                     "expenses": sum(row["amount"] for row in entries["expenses"]) if entries["expenses"] else
                                 number(body.get("expenses"), 2, "till expenses", optional=True) or 0,
-                    "counted": number(body.get("counted"), 2, "closing cash count", optional=action == "save"),
+                    "counted": counted,
                     "expense_note": note(body.get("expense_note", ""), "an expense note", 250),
                     "entries": entries,
                 }
+                if use_count:
+                    data.update(cash=mine["cash"] if counted is None else counted, cash_from_count=True)
+                    entries["payments"] = mine["entries"]["payments"]
                 save_till(db, shift_id, manager_id, data, closed_at=now() if action == "close" else None)
         else:
             fail("Choose whether to open, save, close or reopen your till.")
@@ -145,5 +152,7 @@ def report_tills(db, shift_id, body, original, fail, number, mapping):
         changes = mapping(corrections.get(str(till["manager_id"]), {}), "till correction",
                           ("opening_cash", "counted"))
         values = {key: number(changes[key], 2, key.replace("_", " ")) for key in changes}
+        if till.get("cash_from_count") and "counted" in values:
+            values["cash"] = values["counted"]
         result.append(with_cash_difference(till | values))
     return result

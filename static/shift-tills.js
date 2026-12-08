@@ -61,21 +61,14 @@ function showManagerTill(active, sharedForm, till, {expense, openingCash}) {
     value: amount(key), required,
   });
   const pages = till && !closed;
-  const cashLabel = "Cash from customers";
   const countLabel = "Cash counted at the end";
-  const managerLabels = {cash: cashLabel, counted: countLabel};
-  const dataFields = closed ? `<dl class="money-entry-details">${tillMoneyFields.map(([key, label]) =>
-    `<div><dt>${managerLabels[key] ?? label}</dt><dd>${money(till[key])}</dd></div>`).join("")}</dl>` : !till ?
+  const dataFields = closed ? `<dl class="money-entry-details">${tillMoneyFields
+    .filter(([key]) => ["opening_cash", "expenses", "counted"].includes(key))
+    .map(([key, label]) => `<div><dt>${key === "counted" ? countLabel : label}</dt><dd>${money(till[key])}</dd></div>`).join("")}</dl>` : !till ?
     field("opening_cash", "Opening cash", true) : `
-    <section data-till-step="cash">
-      <h3 tabindex="-1">Enter cash payments</h3>
-      ${field("cash", cashLabel)}
-      <details class="business-record manager-optional">
-        <summary>Opening cash and cash batches</summary><div class="record-body">
-          ${field("opening_cash", "Opening cash", true)}
-          ${entrySection("payments", "Cash batches", "List cash payments here if you want the app to add them up.")}
-        </div>
-      </details>
+    <section data-till-step="opening">
+      <h3 tabindex="-1">Check opening cash</h3>
+      ${field("opening_cash", "Opening cash", true)}
     </section>
     <section data-till-step="expenses" hidden>
       <h3 tabindex="-1">Till expenses</h3>
@@ -92,8 +85,6 @@ function showManagerTill(active, sharedForm, till, {expense, openingCash}) {
       <p>Count all the cash in your till, including the cash you started with.</p>
       ${field("counted", countLabel)}
       <button type="button" id="manager-count-cash" class="secondary">Count notes and coins</button>
-      <dl class="money-entry-details till-preview"><div><dt>Expected cash</dt><dd id="my-till-expected">—</dd></div>
-        <div><dt>Difference</dt><dd id="my-till-difference">—</dd></div></dl>
     </section>
     ${managerCashCounter()}`;
   moneyDialog(title, `<form id="manager-till-form" class="money-form">
@@ -119,7 +110,7 @@ function showManagerTill(active, sharedForm, till, {expense, openingCash}) {
       throw Error("Count the cash in your till and enter the amount. Enter 0 if the till is empty.");
     }
     const response = await api(tillPath(active), {action, version: till?.version,
-      opening_cash: values.opening_cash, cash: values.cash, expenses: values.expenses, counted: values.counted,
+      opening_cash: values.opening_cash, cash_from_count: true, expenses: values.expenses, counted: values.counted,
       expense_note: values.expense_note, entries: Object.fromEntries(
         Object.entries(collectEntries(submitted)).filter(([category]) => category !== "deliveries"))});
     if (action !== "reopen") clearTillDraft(active);
@@ -156,16 +147,7 @@ function showManagerTill(active, sharedForm, till, {expense, openingCash}) {
       show(current + 1);
     });
     listen(back.id, () => show(current - 1));
-    const preview = () => {
-      const opening = inputAmount(form, "opening_cash", 100, true);
-      const cash = inputAmount(form, "cash", 100);
-      const expenses = inputAmount(form, "expenses", 100);
-      const counted = inputAmount(form, "counted", 100, true);
-      const expected = [opening, cash, expenses].includes(null) ? null : opening + cash - expenses;
-      document.getElementById("my-till-expected").textContent = expected === null ? "—" : money(expected);
-      document.getElementById("my-till-difference").textContent = expected === null || counted === null ? "—" : money(counted - expected);
-    };
-    bindManagerEntries(form, active, {paymentMethods: ["cash"], preview});
+    bindManagerEntries(form, active, {preview: () => {}});
     const onlineEntries = Object.fromEntries(Object.entries(till.entries).map(([category, rows]) =>
       [category, rows.map(entry => ({...entry, amount: entry.amount / 100}))]));
     const restore = (values, entries) => {
@@ -194,7 +176,6 @@ function showManagerTill(active, sharedForm, till, {expense, openingCash}) {
     if (expense) saveLocally();
     if (local && !sameVersion) listen("restore-till-draft", event => {
       restore(local.values, local.entries);
-      if (local.entries.payments.length) sections[0].querySelector("details").open = true;
       if (local.entries.expenses.length) sections[1].querySelector("details").open = true;
       event.currentTarget.hidden = true;
       document.getElementById("till-draft-message").hidden = true;
@@ -229,10 +210,13 @@ function tillCorrectionFields(tills) {
 }
 
 function correctedTillTotals(form, tills) {
-  const totals = Object.fromEntries(["cash", "expenses"].map(key => [key, tills.reduce((sum, till) => sum + till[key], 0)]));
-  for (const key of ["opening_cash", "counted"]) {
-    const amounts = tills.map(till => inputAmount(form, "till_" + key + "_" + till.manager_id, 100, true));
-    totals[key] = amounts.includes(null) ? null : amounts.reduce((sum, amount) => sum + amount, 0);
-  }
-  return totals;
+  const drawers = tills.map(till => {
+    const opening_cash = inputAmount(form, "till_opening_cash_" + till.manager_id, 100, true);
+    const counted = inputAmount(form, "till_counted_" + till.manager_id, 100, true);
+    return {opening_cash, counted, cash: till.cash_from_count ? counted : till.cash, expenses: till.expenses};
+  });
+  return Object.fromEntries(["cash", "expenses", "opening_cash", "counted"].map(key => {
+    const amounts = drawers.map(drawer => drawer[key]);
+    return [key, amounts.includes(null) ? null : amounts.reduce((sum, amount) => sum + amount, 0)];
+  }));
 }

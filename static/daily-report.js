@@ -65,6 +65,8 @@ function dailyReconciliation(data) {
     </section>
     <section class="ledger-section" aria-labelledby="day-cash-heading">
       <header class="section-head"><h2 id="day-cash-heading">Cash counted at close</h2></header>
+      ${data.shifts.some(shift => shift.tills.some(drawer => drawer.cash_from_count))
+        ? "<p>Some tills use the closing count as recorded cash. Their difference reflects opening cash and expenses.</p>" : ""}
       ${reportValues([
         ["Opening cash", money(till.opening_cash ?? 0)],
         ["Recorded cash", money(payments.cash)],
