@@ -216,26 +216,31 @@ function openActiveNozzle(form, active, nozzle) {
 }
 
 function managerOpeningStockCard() {
-  return `<section id="manager-opening-stock" class="card card-flow manager-opening-stock" aria-labelledby="manager-opening-stock-title">
-    <h2 id="manager-opening-stock-title">Daily opening stock</h2>
-    <div id="manager-opening-stock-body"><p class="quiet">Loading opening stock…</p></div>
+  return `<section id="manager-opening-stock" class="card manager-opening-stock" aria-labelledby="manager-opening-stock-title">
+    <div class="manager-stock-summary">
+      <h2 id="manager-opening-stock-title">Daily opening stock</h2>
+      <div id="manager-opening-stock-body"><p class="quiet">Loading opening stock…</p></div>
+    </div>
+    <div id="manager-opening-stock-action" class="manager-stock-action"></div>
   </section>`;
 }
 
 function bindManagerOpeningStock(day) {
   const body = document.getElementById("manager-opening-stock-body");
+  const action = document.getElementById("manager-opening-stock-action");
   const path = "/daily-opening-stock";
   const load = () => api(day ? path + "?date=" + encodeURIComponent(day) : path);
   const display = stock => {
     if (!body.isConnected) return;
     const values = stock.amounts;
-    const lockMessage = values ? '<p class="quiet">Opening stock is locked.</p>' : "";
-    body.innerHTML = `<p class="quiet">${businessDay(stock.date)}</p>
-      ${values ? `<dl class="key-values">${fuelNames.map(fuel => `<div><dt>${managerFuelName(fuel)}</dt><dd>${volume(values[fuel])}</dd></div>`).join("")}</dl>`
-        : '<p>Opening stock has not been entered.</p>'}
-      ${stock.locked ? lockMessage :
-        `<button id="edit-manager-opening-stock" type="button" class="secondary">${values ? "Edit opening stock" : "Enter opening stock"}</button>
-          ${values ? `<small>${3 - stock.version} edits left</small>` : ""}`}`;
+    body.innerHTML = `<p class="quiet manager-stock-date"><time datetime="${safe(stock.date)}">${businessDay(stock.date)}</time>
+      ${values ? "" : '<span>Not entered yet</span>'}</p>
+      ${values ? `<dl class="manager-stock-volumes">${fuelNames.map(fuel =>
+        `<div><dt>${managerFuelName(fuel)}</dt><dd>${volume(values[fuel])}</dd></div>`).join("")}</dl>` : ""}`;
+    action.innerHTML = stock.locked
+      ? (values ? '<small>Opening stock is locked.</small>' : "")
+      : `<button id="edit-manager-opening-stock" type="button" class="secondary">${values ? "Edit opening stock" : "Enter opening stock"}</button>
+        ${values ? `<small>${3 - stock.version} edits left</small>` : ""}`;
     if (stock.locked) return;
     listen("edit-manager-opening-stock", async () => {
       const latest = await load();
@@ -243,6 +248,7 @@ function bindManagerOpeningStock(day) {
       display(latest);
       if (latest.locked) return;
       const dialog = moneyDialog("Daily opening stock", `<form id="manager-opening-stock-form" class="money-form">
+        <p class="quiet">${businessDay(latest.date)}</p>
         <p>Enter the litres in the tanks at the start of the day. This stock is shared by all shifts.</p>
         ${fuelNames.map(fuel => numberField(fuel === "Petrol" ? "Petrol opening stock (L)" : "Diesel opening stock (L)", fuel, {
           required: true, step: "0.001", value: latest.amounts ? decimal(latest.amounts[fuel], 1000) : undefined,
@@ -260,7 +266,8 @@ function bindManagerOpeningStock(day) {
   };
   load().then(display).catch(() => {
     if (!body.isConnected) return;
-    body.innerHTML = '<button id="retry-manager-opening-stock" type="button" class="secondary">Reload opening stock</button>';
+    body.innerHTML = "";
+    action.innerHTML = '<button id="retry-manager-opening-stock" type="button" class="secondary">Reload opening stock</button>';
     listen("retry-manager-opening-stock", () => load().then(display));
   });
 }
