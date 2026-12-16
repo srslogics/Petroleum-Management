@@ -63,9 +63,12 @@ def draft_route(db, user, method, route, body, *, fail, note, now, in_transactio
         names = {'upi', 'card', 'hp_pay', 'dt_plus', 'shift_note', 'delivery_Petrol', 'delivery_Diesel', 'physical_Petrol', 'physical_Diesel'}
         cash_names = {'cash', 'expenses', 'counted', 'expense_note'}
         cash_names.update('cash_count_' + str(value) for value in (500, 200, 100, 50, 20, 10, 5, 2, 1, 'other'))
+        personal = opening.get("independent")
+        if personal:
+            names.update(cash_names - {"cash"})
         if not per_till:
             names.update(cash_names)
-        if per_till and isinstance(values, dict) and cash_names.intersection(values):
+        if per_till and isinstance(values, dict) and (cash_names - names).intersection(values):
             fail('Use My till to record cash collections, cash counts and till expenses.')
         names.update('closing_' + str(n['id']) for n in opening['nozzles'])
         names.update(('testing_Petrol', 'testing_Diesel'))
@@ -91,7 +94,7 @@ def draft_route(db, user, method, route, body, *, fail, note, now, in_transactio
             rows = entries.get(category, [])
             if not isinstance(rows, list) or len(rows) > 100:
                 fail('Enter up to 100 entries in each section.')
-            if per_till and category == 'expenses' and rows:
+            if per_till and not personal and category == 'expenses' and rows:
                 fail('Use My till to record till expenses.')
             allowed = {'method','amount','reference','note'} if category == 'payments' else {'fuel','quantity','party','reference','note'} if category == 'deliveries' else {'amount','party','reference','note'}
             clean_entries[category] = []

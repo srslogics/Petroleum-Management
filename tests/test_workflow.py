@@ -541,6 +541,35 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(other.request(start)[1]["active"]["my_till_opening_cash"], 6000)
         self.assertEqual(self.expect(200, start)["active"]["my_nozzle_ids"], [1])
 
+    def test_personal_shift_submits_till_and_readings_together(self):
+        self.login()
+        shift = self.expect(200, "/api/manager/shift", {"independent": True, "nozzle_ids": [1],
+                            "openings": {"1": 100}, "opening_cash": 25})
+        root = f"/api/manager/shifts/{shift['id']}"
+        owner = root.replace("/manager/", "/owner/")
+        till = self.expect(200, root + "/tills")["mine"]
+        finish = {"action": "finish", "draft_version": 1, "till_version": till["version"]}
+        data = {"values": {"closing_1": "99", "testing_Petrol": "1", "counted": "0", "upi": "450"},
+                "entries": {"expenses": [{"amount": "12", "note": "Station supplies"}]}}
+        self.expect(200, root + "/draft", {"version": 0, "data": data})
+        self.expect(400, root + "/finish-work", finish)
+        self.assertEqual(self.expect(200, root + "/tills")["mine"], till)
+        data["values"]["closing_1"] = "105"
+        self.expect(200, root + "/draft", {"version": 1, "data": data})
+        self.expect(409, root + "/finish-work", finish)
+        finish["draft_version"] = 2
+        self.expect(409, root + "/finish-work", finish | {"till_version": -1})
+        self.assertTrue(self.expect(200, root + "/finish-work", finish)["closed"])
+        self.assertTrue(self.expect(200, root + "/finish-work", finish)["closed"])
+        self.assertIsNone(self.expect(200, "/api/manager/shift?mode=personal")["active"])
+        meters = self.expect(200, owner + "/meters")
+        report = self.expect(200, owner + "/close-from-draft", {
+            "draft_version": meters["version"], "till_revision": meters["till_revision"]})
+        self.assertEqual((report["opening_cash"], report["counted"], report["expenses"]), (2500, 0, 1200))
+        self.assertEqual(len(report["entries"]["expenses"]), 1)
+        self.assertEqual(report["collections"]["upi"], 45000)
+        self.assertEqual(self.expect(200, "/api/owner/daily-report")["litres"], 4000)
+
     def test_managers_start_the_next_shift_before_other_managers_or_owner_finish(self):
         self.login()
         root = "/api/manager/shift"

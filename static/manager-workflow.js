@@ -83,6 +83,7 @@ function mergeManagerDraft(base, local, remote) {
   const remaining = new Set(Object.keys(base.values));
   const groups = [
     {names: ["upi", "card"], category: "payments"},
+    {names: ["expenses"], category: "expenses"},
     {names: ["delivery_Petrol", "delivery_Diesel"], category: "deliveries"},
   ].filter(({category}) => [base, local, remote].some(data => data.entries[category].length));
   groups.forEach(({names}) => names.forEach(name => remaining.delete(name)));
@@ -278,36 +279,80 @@ function managerTestingSummary(form) {
   return fuelNames.map(fuel => `<div><dt>${testingFuelLabel(fuel)}</dt><dd>${volume(inputAmount(form, "testing_" + fuel, 1000))}</dd></div>`).join("");
 }
 
-function showManagerEntry(active) {
+function personalPayments() {
+  return `<section id="manager-panel-collections" class="card card-flow manager-panel" hidden>
+    <h2>Payments received</h2>
+    <div class="field-grid">
+      ${numberField("Cash counted at the end (₹)", "counted", {required:true})}
+      ${numberField("Till expenses (₹)", "expenses")}
+      ${Object.entries({...managerMethods, ...fleetMethods}).filter(([key]) => key !== "cash")
+        .map(([key,label]) => numberField(label + " collected (₹)",key)).join("")}
+    </div>
+    <button id="manager-count-cash" type="button" class="text-button">Count notes and coins</button>
+    <details class="business-record manager-optional"><summary>Payment references (optional)</summary>
+      <div class="record-body">${entrySection("payments","Payments","Add UPI or card payments here.")}</div>
+    </details>
+    <details class="business-record manager-optional"><summary>Expense details (optional)</summary>
+      <div class="record-body"><label>Expense note (optional)<textarea name="expense_note" maxlength="250" rows="2"></textarea></label>
+      ${entrySection("expenses","Till expense entries","Detailed entries replace the expense total.")}</div>
+    </details>
+    <details class="business-record manager-optional"><summary>Shift note (optional)</summary>
+      <div class="record-body"><label>Shift note<textarea name="shift_note" maxlength="1000" rows="2"></textarea></label></div>
+    </details>
+  </section>
+  <section id="manager-panel-review" class="card card-flow manager-panel" hidden>
+    <h2>Review and submit</h2>
+    <div id="personal-summary"></div>
+    <button id="manager-review" class="primary" type="submit">Submit shift</button>
+  </section>`;
+}
+
+function personalSummary(form, active) {
+  const rows = active.nozzles.map(n => `<div><dt>${safe(n.code)}</dt>
+    <dd>${volume(n.opening)} → ${volume(inputAmount(form,"closing_"+n.id,1000))}</dd></div>`).join("");
+  const methods = {counted:"Cash counted at the end", expenses:"Till expenses", upi:"UPI", card:"Card", ...fleetMethods};
+  return `<dl class="key-values">${rows}${managerTestingSummary(form)}
+    <div><dt>Opening cash</dt><dd>${money(active.tillState.mine.opening_cash)}</dd></div>
+    ${Object.entries(methods).map(([key,label]) => `<div><dt>${label}</dt><dd>${money(inputAmount(form,key,100))}</dd></div>`).join("")}
+    </dl>${form.elements.shift_note.value ? `<p translate="no">${safe(form.elements.shift_note.value)}</p>` : ""}`;
+}
+
+async function showManagerEntry(active) {
+  const personal = active.independent;
+  if (personal) {
+    const page = document.querySelector("main");
+    active.tillState = await api(tillPath(active));
+    if (page && !page.isConnected) return;
+  }
   const perTill = active.per_till;
   const cashStep = perTill ? "till" : "expenses";
-  const steps = ["meters", "testing", "collections", cashStep, "notes", "review"];
+  const steps = personal ? ["meters","collections","review"] : ["meters", "testing", "collections", cashStep, "notes", "review"];
   const stepKey = managerDraftKey(active) + ":step";
   let current = 0;
   try {
     const savedStep = sessionStorage.getItem(stepKey);
     const resumeStep = ["stock", "deliveries"].includes(savedStep) ? cashStep : savedStep;
     current = Math.max(0, steps.indexOf(resumeStep));
+    if (personal && ["notes","till","review"].includes(savedStep)) current = 1;
   } catch {}
 
   shell(`<div class="manager-entry-pages">
     ${heading((managerShiftLabel(active.shift_slot) || "Shift #" + active.id) + " · " + businessDay(active.business_date), "Shift entries")}
     <button id="manager-choose-shift" type="button" class="secondary">Choose your shift</button>
-    ${managerOpeningStockCard()}
+
     <form id="close-shift" class="manager-entry-form" novalidate>
       <p id="manager-step-progress" class="manager-step-progress"></p>
     <section id="manager-panel-meters" class="card card-flow manager-panel"><header class="section-head"><div><h2>Closing readings</h2><p>Enter the meter reading for each nozzle when you finish selling fuel.</p></div>${active.independent ? "" : '<button id="manager-choose-nozzles" type="button" class="secondary">My nozzles</button>'}</header>
     <p id="manager-nozzle-count" class="quiet" role="status"></p><p id="manager-nozzles-empty" hidden>Choose My nozzles to show the meters you’re working on.</p><div class="nozzle-list">${managerMachineSections(active.nozzles, nozzle => managerMeterRow(nozzle, active.rates))}</div>
 
-    </section>
-    <section id="manager-panel-testing" class="card card-flow manager-panel" hidden>
+    ${personal ? "" : '</section><section id="manager-panel-testing" class="card card-flow manager-panel" hidden>'}
       <h2>Testing fuel</h2>
       <p>Enter the total litres used for testing during this shift. Leave blank if none.</p>
       <div class="fuel-grid">${fuelNames.map(fuel => numberField(testingFuelLabel(fuel), "testing_" + fuel, {
         step: "0.001", placeholder: "Leave blank if none",
       })).join("")}</div>
     </section>
-    <section id="manager-panel-collections" class="card card-flow manager-panel" hidden><header class="section-head"><div><h2>${perTill ? "UPI, card, HP Pay and DT Plus" : "Payments received"}</h2><p>${perTill ? "Enter the totals for these payments." : "Enter the total for each way customers paid during this shift."}</p></div></header><div class="field-grid">${Object.entries({...managerMethods, ...fleetMethods}).filter(([key])=>!perTill||key !== 'cash').map(([key,label])=>numberField(label+' collected (₹)',key)).join('')}${perTill ? "" : numberField('Actual cash counted (₹)','counted',{required:true})}</div>${perTill ? "" : '<button id="manager-count-cash" type="button" class="secondary">Count notes and coins</button>'}
+    ${personal ? personalPayments() : `<section id="manager-panel-collections" class="card card-flow manager-panel" hidden><header class="section-head"><div><h2>${perTill ? "UPI, card, HP Pay and DT Plus" : "Payments received"}</h2><p>${perTill ? "Enter the totals for these payments." : "Enter the total for each way customers paid during this shift."}</p></div></header><div class="field-grid">${Object.entries({...managerMethods, ...fleetMethods}).filter(([key])=>!perTill||key !== 'cash').map(([key,label])=>numberField(label+' collected (₹)',key)).join('')}${perTill ? "" : numberField('Actual cash counted (₹)','counted',{required:true})}</div>${perTill ? "" : '<button id="manager-count-cash" type="button" class="secondary">Count notes and coins</button>'}
     <details class="manager-optional business-record"><summary><span>Payment references (optional)</span></summary><div class="record-body"><p class="quiet">You can enter the totals above or list the payments below. If you list payments, the app adds them up for you.</p>${entrySection('payments','Payments',perTill?'Add UPI or card payments here.':'Add cash, UPI or card payments here.')}</div></details></section>
     ${perTill ? `<section id="manager-panel-till" class="card card-flow manager-panel" hidden>
       <h2>Close your till</h2>
@@ -329,13 +374,13 @@ function showManagerEntry(active) {
       <details class="manager-optional business-record"><summary>Station totals</summary><div class="record-body">
 <dl class="key-values"><div><dt>Sales from the meters</dt><dd id="metered">—</dd></div>${fuelNames.map(fuel => `<div><dt>${managerFuelName(fuel)} sold</dt><dd id="manager-litres-${fuel}">—</dd></div>`).join('')}<div><dt>Total payments received</dt><dd id="collections-total">—</dd></div><div><dt>Payments minus sales</dt><dd id="collections-diff">—</dd></div></dl><p class="form-help">The owner records fuel given on credit and checks any difference.</p><dl class="key-values">${perTill ? '<div><dt>Opening cash</dt><dd id="opening-cash">—</dd></div>' : ""}<div><dt>Cash from customers</dt><dd id="cash">—</dd></div><div><dt>Till expenses</dt><dd id="expenses">—</dd></div><div><dt>Cash counted at the end</dt><dd id="counted">—</dd></div></dl></div></details>
       <button id="manager-review" class="primary" type="submit">${perTill ? "Review my work" : "Review entries"}</button>
-    </section>
+    </section>`}
     ${errorbox}
     <div class="manager-page-actions">
       <button id="manager-step-next" type="button" class="primary">Save and next</button>
       <button id="manager-step-back" type="button" class="secondary">Back</button>
     </div>
-    ${perTill ? "" : managerCashCounter()}
+    ${perTill && !personal ? "" : managerCashCounter()}
     <p id="manager-save-status" class="quiet" role="status" aria-live="polite">Loading your saved entries…</p>
     <button id="manager-next-after-submission" type="button" class="primary" hidden>Choose your shift</button>
     <button id="manager-load-draft" type="button" class="secondary" hidden>Load saved entries</button>
@@ -374,7 +419,7 @@ function showManagerEntry(active) {
     </form>
     </div>`);
   const form=document.querySelector('#close-shift');
-  bindManagerOpeningStock(active.business_date);
+
   showManagerNozzleSelection(form, active);
   if (!active.independent) listen("manager-choose-nozzles", () => chooseManagerNozzles(form, active));
   form.addEventListener("click", event => {
@@ -421,7 +466,27 @@ function showManagerEntry(active) {
       details.open = true;
     }
   }, true);
+  if (personal) {
+    const till = active.tillState.mine;
+    const local = readTillDraft(active);
+    const previous = local?.version === till.version ? local : null;
+    const values = previous?.values || {counted:till.counted == null ? "" : String(till.counted/100),
+      expenses:till.expenses ? String(till.expenses/100) : "", expense_note:till.expense_note || ""};
+    const expenses = previous?.entries.expenses || till.entries.expenses.map(row => ({...row,amount:String(row.amount/100)}));
+    restoreManagerDraft(form, {values,entries:{expenses}});
+  }
   const draft = bindShiftDraft(form, active);
+  // Carry a saved count from the old till screen into the first unified draft.
+  if (personal && active.draft?.data?.values?.counted === undefined &&
+      (form.elements.counted.value || form.elements.expenses.value || form.elements.expense_note.value)) {
+    form.dispatchEvent(new Event("input", {bubbles:true}));
+  }
+  let reviewedVersion;
+  if (personal) {
+    form.addEventListener("input", () => {
+      if (form.dataset.step === "review") select("collections");
+    });
+  }
   const stepFormError = form.querySelector(":scope > .form-error");
   listen(back.id, () => {
     stepFormError.textContent = "";
@@ -431,19 +496,28 @@ function showManagerEntry(active) {
     if (next.disabled) return;
     const panel = form.querySelector(".manager-panel:not([hidden])");
     for (const input of panel.querySelectorAll("input:not([type=hidden]), select, textarea")) {
-      if (input.value && !input.reportValidity()) return;
+      if ((personal || input.value) && !input.reportValidity()) return;
     }
     next.disabled = true;
     const from = current;
     try {
-      await draft.save();
+      if (personal && from === 1) {
+        if (!form.reportValidity()) return;
+        if (!await draft.refresh()) {
+          stepFormError.textContent = "Save your entries online before finishing.";
+          return;
+        }
+        if (!form.isConnected || current !== from || !form.reportValidity()) return;
+        document.getElementById("personal-summary").innerHTML = personalSummary(form, active);
+        reviewedVersion = draft.version();
+      } else await draft.save();
       if (form.isConnected && current === from) {
         stepFormError.textContent = "";
         select(steps[current + 1]);
       }
     } finally { next.disabled = false; }
   });
-  if (perTill) {
+  if (perTill && !personal) {
     listen("manager-my-till", () => openManagerTill(active, form));
     refreshManagerTills(active, form).catch(() => {
       if (form.isConnected) document.getElementById("manager-till-status").textContent = "Open My till to check till status.";
@@ -453,6 +527,18 @@ function showManagerEntry(active) {
   listen("manager-read-document",async()=>{automationData=await api("/automation");openDocumentReader({active,form,draft});});
   bindForm("close-shift", async () => {
     if (form.dataset.step !== "review") return;
+    if (personal) {
+      if (draft.isDirty() || draft.conflicted() || reviewedVersion !== draft.version()) {
+        select("collections");
+        throw Error("Check your entries before finishing the shift.");
+      }
+      await api("/shifts/" + active.id + "/finish-work", {action:"finish", personal:true,
+        draft_version:reviewedVersion, till_version:active.tillState.mine.version});
+      draft.finish();
+      await showHome();
+      showBusinessNotice("Shift sent to the owner for review.");
+      return;
+    }
     return perTill ? reviewManagerWork(form, active, draft) : showManagerReview(form, active, draft);
   });
 }
@@ -512,6 +598,7 @@ function bindShiftDraft(form, active) {
     base = remote;
     version = latest.version;
     restoreManagerDraft(form, merged);
+    if (active.independent && form.dataset.step === "review") form.showStep("collections");
     mirror();
     return true;
   };
@@ -653,7 +740,7 @@ function bindShiftDraft(form, active) {
     if (await checkSubmission()) return;
     if (!await refresh() || !form.isConnected) return;
     await refreshManagerOpenings(form, active);
-    if (active.per_till) await refreshManagerTills(active, form);
+    if (active.per_till && !active.independent) await refreshManagerTills(active, form);
   });
   listen("manager-load-draft", () => {
     moneyDialog("Load saved entries?", '<p class="money-dialog-intro">Check or write down your unsaved figures first. Loading the saved entries replaces the edits on this page.</p><button id="manager-confirm-load" type="button" class="primary">Load saved entries</button>');
@@ -662,7 +749,7 @@ function bindShiftDraft(form, active) {
       stopManagerDraft();
       try { sessionStorage.removeItem(key); } catch {}
       active.draft = latest;
-      showManagerEntry(active);
+      await showManagerEntry(active);
     });
   });
   const unload = event => { if (dirty) { mirror(); event.preventDefault(); event.returnValue = ""; } };
