@@ -23,7 +23,7 @@
 .manager-stock-volumes dd { margin: 0; font-weight: var(--weight-semibold); }
 .manager-stock-action { display: grid; justify-items: start; gap: .2rem; }
 .manager-stock-action:empty { display: none; }
-#manager-choose-shift { margin-bottom: 1rem; }
+.manager-entry-pages > .opening-reading-actions { margin: 0 0 1rem; align-items: center; }
 .manager-step-progress { margin-bottom: .5rem; color: var(--muted); font-size: var(--text-small); }
 .manager-page-actions { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: .75rem; }
 .manager-panel { margin: 0; }

@@ -317,6 +317,51 @@ function personalSummary(form, active) {
     </dl>${form.elements.shift_note.value ? `<p translate="no">${safe(form.elements.shift_note.value)}</p>` : ""}`;
 }
 
+function cancelShiftButton() {
+  return '<button id="cancel-personal-shift" class="text-button discrepancy" type="button">Cancel shift</button>';
+}
+
+function bindCancelShift(active, draft) {
+  listen("cancel-personal-shift", () => {
+    const dialog = moneyDialog("Cancel shift", `
+      <p class="money-dialog-intro">${managerShiftLabel(active.shift_slot)} · ${businessDay(active.business_date)}</p>
+      <p>Only cancel an unused shift. The nozzles will be released and the owner will see your reason.</p>
+      <form id="cancel-shift-form" class="money-form">
+        <label>Reason for cancellation<textarea name="reason" rows="3" maxlength="500" required></textarea></label>
+        ${errorbox}
+        <div class="manager-page-actions">
+          <button type="button" class="secondary" id="keep-shift">Keep shift</button>
+          <button type="submit" class="primary">Confirm cancellation</button>
+        </div>
+      </form>`);
+    listen("keep-shift", () => dialog.close());
+    bindForm("cancel-shift-form", async form => {
+      const reason = form.elements.reason.value.trim();
+      if (!reason) throw Error("Enter a reason for cancelling the shift.");
+      if (draft) {
+        await draft.save();
+        if (draft.isDirty() || draft.conflicted()) throw Error("Save your entries online before finishing.");
+      }
+      const key = managerDraftKey(active);
+      if (!draft) {
+        let local;
+        try { local = sessionStorage.getItem(key); } catch {}
+        if (local || readTillDraft(active)) throw Error("Resume the shift to check unsaved entries first.");
+      }
+      if (!form.isConnected || !dialog.open) return;
+      await api("/shifts/" + active.id + "/cancel", {
+        reason, draft_version: draft ? draft.version() : active.draft?.version ?? 0,
+      });
+      draft?.finish();
+      clearTillDraft(active);
+      try { sessionStorage.removeItem(key + ":step"); } catch {}
+      dialog.close();
+      await showHome();
+      showBusinessNotice("Shift cancelled. The nozzles are available again.");
+    });
+  });
+}
+
 async function showManagerEntry(active) {
   const personal = active.independent;
   if (personal) {
@@ -338,7 +383,10 @@ async function showManagerEntry(active) {
 
   shell(`<div class="manager-entry-pages">
     ${heading((managerShiftLabel(active.shift_slot) || "Shift #" + active.id) + " · " + businessDay(active.business_date), "Shift entries")}
-    <button id="manager-choose-shift" type="button" class="secondary">Choose your shift</button>
+    <div class="opening-reading-actions">
+      <button id="manager-choose-shift" type="button" class="secondary">Choose your shift</button>
+      ${personal ? cancelShiftButton() : ""}
+    </div>
 
     <form id="close-shift" class="manager-entry-form" novalidate>
       <p id="manager-step-progress" class="manager-step-progress"></p>
@@ -476,6 +524,7 @@ async function showManagerEntry(active) {
     restoreManagerDraft(form, {values,entries:{expenses}});
   }
   const draft = bindShiftDraft(form, active);
+  if (personal) bindCancelShift(active, draft);
   // Carry a saved count from the old till screen into the first unified draft.
   if (personal && active.draft?.data?.values?.counted === undefined &&
       (form.elements.counted.value || form.elements.expenses.value || form.elements.expense_note.value)) {
@@ -694,8 +743,9 @@ function bindShiftDraft(form, active) {
     try {
       if (!closed) {
         const shift = await api("/shifts/" + active.id + "/status");
-        closed = shift.submitted || shift.finished;
-        closureMessage = shift.submitted ? "The previous shift has already been submitted."
+        closed = shift.submitted || shift.finished || shift.cancelled;
+        closureMessage = shift.cancelled ? "This shift was cancelled."
+          : shift.submitted ? "The previous shift has already been submitted."
           : "Your work is finished. You can choose your next shift.";
       }
       if (!closed || stopped || !form.isConnected) return false;

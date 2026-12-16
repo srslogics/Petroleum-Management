@@ -74,7 +74,7 @@ def till_state(tills, manager_id):
 def till_route(db, user, method, shift_id, body, *, fail, number, note, mapping, entries_parser, now):
     manager_id = user["id"]
     with transaction(db, immediate=method == "POST"):
-        shift = db.execute("SELECT opening_json, submitted_at FROM shifts WHERE id = ? AND station_id = ?",
+        shift = db.execute("SELECT opening_json, submitted_at FROM uncancelled_shifts WHERE id = ? AND station_id = ?",
                            (shift_id, user["station_id"])).fetchone()
         if not shift:
             fail("Shift not found.", 404)

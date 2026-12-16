@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS manager_shift_drafts (
 
 def draft_query(sid, shift_id=None):
     sql = """SELECT d.*, u.name AS actor FROM manager_shift_drafts d
-             JOIN users u ON u.id = d.saved_by JOIN shifts s ON s.id = d.shift_id
+             JOIN users u ON u.id = d.saved_by JOIN uncancelled_shifts s ON s.id = d.shift_id
              WHERE d.station_id = ? AND s.submitted_at IS NULL"""
     return (sql + " AND d.shift_id = ?", (sid, shift_id)) if shift_id is not None else (sql, (sid,))
 
@@ -32,7 +32,7 @@ def draft_route(db, user, method, route, body, *, fail, note, now, in_transactio
         return None
     shift_id, sid = int(match[1]), user['station_id']
     with nullcontext() if in_transaction else transaction(db, immediate=method == 'POST'):
-        shift = db.execute('SELECT * FROM shifts WHERE id = ? AND station_id = ?', (shift_id, sid)).fetchone()
+        shift = db.execute('SELECT * FROM uncancelled_shifts WHERE id = ? AND station_id = ?', (shift_id, sid)).fetchone()
         if not shift:
             fail('Shift not found.', 404)
         if shift['submitted_at']:
