@@ -33,7 +33,7 @@ from outgoings import OUTGOING_SCHEMA, Ledger, outgoing_route
 from database import TursoDatabase, execute_many, open_db, read_snapshot, transaction
 from station_items import ITEM_SCHEMA, station_items_route
 from station_bills import BILL_BODY_LIMIT, BILL_EXTENSIONS, BILL_FILE_ROUTE, BILL_SCHEMA, BillFile, station_bills_route
-from shift_tills import TILL_SCHEMA, add_till, load_tills, report_tills, till_revision, till_route
+from shift_tills import TILL_SCHEMA, add_till, save_till, load_tills, report_tills, till_revision, till_route
 
 ROOT = Path(__file__).resolve().parent
 TZ = ZoneInfo("Asia/Kolkata")
@@ -976,7 +976,7 @@ def submit_shift(db, user, shift_id, body, *, revision=False, from_draft=False, 
                 "deliveries": {fuel: values.get("delivery_" + fuel) for fuel in FUELS},
                 "physical": {fuel: values.get("physical_" + fuel) for fuel in FUELS},
                 "shift_note": values.get("shift_note", ""),
-                "entries": data["entries"],
+                "entries": data["entries"] | {"expenses": []} if draft.get("independent") else data["entries"],
             }
             if after_handoff:
                 finished = {row["manager_id"]: row["till_version"] for row in db.execute(
@@ -1159,7 +1159,11 @@ def manager_finish_shift(db, user, shift_id, body):
             fail("Choose a valid shift handoff.")
         tills = load_tills(db, shift_id)
         till = next((till for till in tills if till["manager_id"] == manager_id), None)
-        if not till or not till["closed_at"]:
+        inline = independent and "till_version" in body
+        if inline and db.execute("SELECT 1 FROM manager_shift_finishes WHERE shift_id = ? AND manager_id = ?",
+                                 (shift_id, manager_id)).fetchone():
+            return {"closed": True}
+        if not till or (not inline and not till["closed_at"]):
             fail("Close your till before finishing.", 409)
         saved = unpack_draft(db.execute(*draft_query(sid, shift_id)).fetchone())
         if type(body.get("draft_version")) is not int or body["draft_version"] != saved["version"]:
@@ -1168,7 +1172,18 @@ def manager_finish_shift(db, user, shift_id, body):
                                (shift_id, manager_id)).fetchone()
         values = (saved["data"] or {}).get("values", {})
         if independent:
-            shift_entries(saved["data"] or {})
+            entries = shift_entries(saved["data"] or {})
+            if inline:
+                if type(body["till_version"]) is not int or body["till_version"] != till["version"]:
+                    fail("Cash entries changed. Reload the shift before submitting.", 409)
+                counted = number(values.get("counted"), 2, "cash counted")
+                expenses = (sum(item["amount"] for item in entries["expenses"]) if entries["expenses"]
+                            else number(values.get("expenses"), 2, "till expenses", optional=True) or 0)
+                till.update(counted=counted, cash=counted, cash_from_count=True, expenses=expenses,
+                            expense_note=note(values.get("expense_note", ""), "an expense note", 250),
+                            entries={**till["entries"], "expenses": entries["expenses"]})
+                save_till(db, shift_id, manager_id, till, closed_at=now())
+                till["version"] += 1
             for method in ("upi", "card", *FLEET_METHODS):
                 number(values.get(method), 2, f"{method.replace('_', ' ')} collection", optional=True)
             for fuel in FUELS:

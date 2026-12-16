@@ -467,12 +467,12 @@ function showManager(state, {
         <div class="opening-reading-actions">
           <button id="refresh-opening-readings" class="text-button" type="button">Refresh readings</button>
         </div>
-        <div class="opening-reading-actions">
+        ${active ? `<div class="opening-reading-actions">
           <button id="setup-to-cash" type="button" class="primary">Enter opening cash</button>
           <button id="setup-back-to-nozzles" type="button" class="secondary">Back</button>
         </div>
       </section>
-      <section class="card card-flow" data-setup-step="4" hidden>
+      <section class="card card-flow" data-setup-step="4" hidden>` : ""}
         <h2 tabindex="-1">Opening cash</h2>
         <p>Count the cash already in your till. Enter 0 if it is empty.</p>
         <div class="manager-setup-cash">
@@ -484,16 +484,17 @@ function showManager(state, {
         ${missingRates ? `<div class="inline-warning">${icon("warning")}<div><strong>Waiting for fuel rates</strong><p>Ask the owner to set the selling rates in Station settings before you open the shift.</p></div></div>` : ""}
         <div class="opening-reading-actions">
           <button class="primary" value="start" ${missingRates ? "disabled" : ""}>${active ? "Join open shift" : "Open shift"}</button>
-          <button id="setup-back-to-readings" type="button" class="secondary">Back</button>
+          <button id="${active ? "setup-back-to-readings" : "setup-back-to-nozzles"}" type="button" class="secondary">Back</button>
         </div>
       </section>${errorbox}
     </form>`);
 
   const form = document.getElementById("open-shift");
-  bindManagerOpeningStock();
+  bindManagerOpeningStock(active?.business_date);
   const selection = () => new Set(new FormData(form).getAll("nozzle").map(Number));
   const redrawStep = (next, focus = true) => {
     step = next;
+    document.getElementById("manager-opening-stock").hidden = step !== 1;
     const selected = selection();
     for (const section of form.querySelectorAll("[data-setup-step]")) {
       section.hidden = Number(section.dataset.setupStep) !== step;
@@ -548,13 +549,13 @@ function showManager(state, {
     }
     const current = await api("/shift?mode=personal");
     if (!form.isConnected) return;
-    if (current.active?.id === active.id) showManagerEntry(current.active);
+    if (current.active?.id === active.id) await showManagerEntry(current.active);
     else showManager(current);
   });
   listen("setup-back-to-shift", () => redrawStep(1));
   listen("setup-to-readings", () => redrawStep(3));
   listen("setup-back-to-nozzles", () => redrawStep(2));
-  listen("setup-back-to-readings", () => redrawStep(3));
+  if (active) listen("setup-back-to-readings", () => redrawStep(3));
   const readingsValid = () => {
     const selected = selection();
     for (const nozzle of editable.filter(nozzle => selected.has(nozzle.id))) {
@@ -565,7 +566,7 @@ function showManager(state, {
     }
     return true;
   };
-  listen("setup-to-cash", () => {
+  if (active) listen("setup-to-cash", () => {
     if (readingsValid()) redrawStep(4);
   });
   listen("refresh-opening-readings", async () => {
@@ -574,7 +575,7 @@ function showManager(state, {
     showBusinessNotice("Latest opening readings loaded.");
   });
   bindForm("open-shift", async form => {
-    if (step !== 4 || !selection().size || !readingsValid()) return;
+    if (step !== (active ? 4 : 3) || !selection().size || !readingsValid()) return;
     const selected = selection();
     if (!form.elements.opening_cash.reportValidity()) return;
     const opening_changes = changes();
@@ -590,7 +591,7 @@ function showManager(state, {
           shift_slot: Number(form.elements.shift_slot.value)});
       if (!form.isConnected) return;
       lastSubmission = undefined;
-      showManagerEntry(shift);
+      await showManagerEntry(shift);
     } catch (error) {
       if (error.status === 409) {
         const current = await api("/shift?mode=personal");

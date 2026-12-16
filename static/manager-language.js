@@ -2,6 +2,10 @@
 
 // Each line is English | Hindi | Marathi. Form values and saved records stay unchanged.
 const managerPhrases = `
+Review and submit|जाँचें और जमा करें|तपासा आणि जमा करा
+Submit shift|शिफ्ट जमा करें|शिफ्ट जमा करा
+Shift sent to the owner for review.|शिफ्ट जाँच के लिए मालिक को भेज दी गई है।|शिफ्ट तपासणीसाठी मालकाकडे पाठवली आहे.
+Cash entries changed. Reload the shift before submitting.|नकदी की जानकारी बदल गई है। जमा करने से पहले शिफ्ट फिर से खोलें।|रोख रक्कम बदलली आहे. जमा करण्यापूर्वी शिफ्ट पुन्हा उघडा.
 Language|भाषा|भाषा
 Station Manager App|स्टेशन मैनेजर ऐप|स्टेशन मॅनेजर ॲप
 Daily operations|रोज़ का काम|रोजचे काम
