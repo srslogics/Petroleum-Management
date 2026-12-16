@@ -155,6 +155,15 @@ function showOperations(data) {
   shell(`${heading('', 'Operations', 'Monitor the current shift, set stock alerts and follow up on corrections.')}
     ${shifts.length && shifts.every(shift => shift.independent) ? '<button id="refresh-operations" class="secondary" type="button">Refresh status</button>' : ""}
     ${shifts.length ? shifts.map(currentShiftCard).join("") : currentShiftCard(null)}
+    ${data.cancelled_shifts?.length ? `<section class="card card-flow" aria-labelledby="cancelled-shifts-title">
+      <h2 id="cancelled-shifts-title">Cancelled shifts</h2>
+      <div class="record-list">${data.cancelled_shifts.map(item => `<details class="business-record">
+        <summary><span><strong>${businessDay(item.business_date)} · Shift ${item.shift_slot}</strong>
+          <small>${safe(item.manager)} · Record #${item.id}</small></span></summary>
+        <div class="record-body"><p translate="no">${safe(item.reason)}</p>
+          <p class="quiet">Opened ${timestamp(item.opened_at)} · Cancelled ${timestamp(item.cancelled_at)}</p>
+        </div></details>`).join("")}</div>
+    </section>` : ""}
     <section class="card card-flow">
       <header class="section-head"><div><h2>Tank capacities and low stock thresholds</h2><p>Set a combined usable capacity and low stock threshold for each fuel.</p></div></header>
       <div class="fuel-grid tank-grid">${fuelNames.map(fuel => `<form class="business-form tank-form" id="tank-${fuel}">

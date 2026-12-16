@@ -587,13 +587,13 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await page.reload();
   await resumeShift(page);
   const statusPath = origin + '/api/manager/shifts/' + next.id + '/status';
-  assert.deepEqual(await (await context.request.get(statusPath)).json(), {submitted:false, finished:false});
+  assert.deepEqual(await (await context.request.get(statusPath)).json(), {submitted:false, finished:false, cancelled:false});
   const closings = Object.fromEntries(next.nozzles.map(nozzle => [nozzle.id, String(nozzle.opening / 1000)]));
   const ownerSubmit = await ownerContext.request.post(origin + '/api/owner/shifts/' + next.id + '/submit', {
     data:{closings, collections:{}, counted:'0'},
   });
   assert.equal(ownerSubmit.status(), 200);
-  assert.deepEqual(await (await context.request.get(statusPath)).json(), {submitted:true, finished:false});
+  assert.deepEqual(await (await context.request.get(statusPath)).json(), {submitted:true, finished:false, cancelled:false});
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await page.getByRole('heading', {name:'Choose your shift', exact:true}).waitFor();
   await page.getByText('The previous shift has already been submitted.', {exact:true}).waitFor();
@@ -651,8 +651,30 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await staleTab.close();
   await openPersonalShift(page, 'M1 · Machine 1', 'M1-N1 · MS (Petrol)', '2', '126.25');
   await page.getByText('Opening 126.25 L', {exact:false}).waitFor();
+  const cancelShift = page.getByRole('button', {name:'Cancel shift',exact:true});
+  await cancelShift.click();
+  await page.getByRole('button',{name:'Keep shift'}).click();
+  await page.getByRole('button',{name:'Choose your shift',exact:true}).click();
+  await page.getByRole('button',{name:'Resume shift',exact:true}).waitFor();
+  await cancelShift.click();
+  const confirmCancel = page.getByRole('button',{name:'Confirm cancellation'});
+  await confirmCancel.click();
+  const reason = page.getByLabel('Reason for cancellation');
+  assert.ok(await reason.isVisible());
+  await reason.fill('Wrong shift <2>');
+  await confirmCancel.click();
+  await page.getByText('Shift cancelled. The nozzles are available again.').waitFor();
+  assert.equal(await page.getByRole('radio',{disabled:false}).count(),3);
+  await openPersonalShift(page, 'M1 · Machine 1', 'M1-N1 · MS (Petrol)', '2', '125');
+  await cancelShift.click();
+  await reason.fill('Wrong time');
+  await confirmCancel.click();
+  await page.getByText('Shift cancelled. The nozzles are available again.').waitFor();
   await second.getByRole('heading', {name:'Shift entries', exact:true}).waitFor();
   await owner.getByRole('button', {name:'Operations', exact:true}).click();
+  const cancellations = owner.getByRole('region',{name:'Cancelled shifts'});
+  await cancellations.locator('summary').last().click();
+  await cancellations.getByText('Wrong shift <2>',{exact:true}).waitFor();
   const reconciliationCard = owner.getByRole('region', {name:'Ready to reconcile'});
   await reconciliationCard.getByText('Asha Patil', {exact:true}).waitFor();
   await reconciliationCard.getByRole('button', {name:'Reconcile shift', exact:true}).click();

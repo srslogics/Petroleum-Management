@@ -541,6 +541,58 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(other.request(start)[1]["active"]["my_till_opening_cash"], 6000)
         self.assertEqual(self.expect(200, start)["active"]["my_nozzle_ids"], [1])
 
+    def test_cancel_unused_personal_shift_preserves_history_and_releases_nozzles(self):
+        self.login()
+        root = "/api/manager/shift"
+        before = self.expect(200, "/api/owner/daily-report")
+        setup = self.expect(200, root + "?mode=personal")["setup"]
+        opening = {"independent": True, "nozzle_ids": [1], "shift_slot": 2,
+                   "openings": {"1": 100}, "opening_cash": 500}
+        shift = self.expect(200, root, opening)
+        path = f"/api/manager/shifts/{shift['id']}"
+        cancel = {"reason": "Wrong shift", "draft_version": 0}
+        self.expect(400, path + "/cancel", cancel | {"reason": " "})
+        credentials = {"identifier": "9000000003", "password": "AnotherManagerPass!"}
+        self.expect(200, "/api/owner/managers", {"name": "Ravi Kumar", "phone": credentials["identifier"],
+                                                "password": credentials["password"]})
+        other = Browser(self.browser.application)
+        self.assertEqual(other.request("/api/manager/login", credentials)[0], 200)
+        self.assertEqual(other.request(path + "/cancel", cancel)[0], 404)
+        self.expect(200, path + "/draft", {"version": 0, "data": {
+            "values": {"closing_1": "100", "counted": "0"}, "entries": {}}})
+        self.expect(409, path + "/cancel", cancel)
+        cancel["draft_version"] = 1
+        self.expect(200, path + "/cancel", cancel)
+        self.expect(200, path + "/cancel", cancel | {"reason": "Retry"})
+        self.assertTrue(self.expect(200, path + "/status")["cancelled"])
+        self.expect(404, path + "/draft")
+        self.expect(404, path + "/tills")
+        self.expect(404, path + "/finish-work", {"action": "finish"})
+        self.expect(404, f"/api/owner/shifts/{shift['id']}/close-from-draft", {})
+        state = self.expect(200, root + "?mode=personal")
+        self.assertIsNone(state["active"])
+        self.assertEqual(setup, state["setup"])
+        self.assertEqual(before, self.expect(200, "/api/owner/daily-report"))
+        ops = self.expect(200, "/api/owner/business/operations")
+        self.assertEqual(ops["pending_shifts"], [])
+        record, = ops["cancelled_shifts"]
+        self.assertEqual((record["id"], record["reason"], record["shift_slot"]), (shift["id"], "Wrong shift", 2))
+        self.assertNotEqual(self.expect(200, root, opening)["id"], shift["id"])
+
+    def test_cancellation_rejects_sales_payments_and_owner_credit(self):
+        self.login()
+        shift = self.expect(200, "/api/manager/shift", {"independent": True, "nozzle_ids": [1],
+                            "openings": {"1": 100}, "opening_cash": 0})
+        path = f"/api/manager/shifts/{shift['id']}"
+        for version, values in enumerate([{"closing_1": "100.001"}, {"upi": "1"}, {"counted": "20"},
+                                          {"testing_Petrol": "1"}, {"expenses": "1"}, {}]):
+            if not values:
+                self.expect(200, "/api/owner/shift-credit", {"action": "record", "shift_id": shift["id"],
+                            "party": "Credit customer", "reference": "CREDIT-1", "amount": 15})
+            self.expect(200, path + "/draft", {"version": version, "data": {"values": values, "entries": {}}})
+            self.expect(409, path + "/cancel", {"reason": "Opened twice", "draft_version": version + 1})
+        self.assertEqual(self.expect(200, "/api/manager/shift?mode=personal")["active"]["id"], shift["id"])
+
     def test_personal_shift_submits_till_and_readings_together(self):
         self.login()
         shift = self.expect(200, "/api/manager/shift", {"independent": True, "nozzle_ids": [1],
@@ -561,6 +613,7 @@ class WorkflowTest(unittest.TestCase):
         self.expect(409, root + "/finish-work", finish | {"till_version": -1})
         self.assertTrue(self.expect(200, root + "/finish-work", finish)["closed"])
         self.assertTrue(self.expect(200, root + "/finish-work", finish)["closed"])
+        self.expect(409, root + "/cancel", {"reason": "Too late", "draft_version": 2})
         self.assertIsNone(self.expect(200, "/api/manager/shift?mode=personal")["active"])
         meters = self.expect(200, owner + "/meters")
         report = self.expect(200, owner + "/close-from-draft", {

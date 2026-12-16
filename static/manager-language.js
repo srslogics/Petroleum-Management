@@ -2,6 +2,17 @@
 
 // Each line is English | Hindi | Marathi. Form values and saved records stay unchanged.
 const managerPhrases = `
+Cancel shift|शिफ्ट रद्द करें|शिफ्ट रद्द करा
+Only cancel an unused shift. The nozzles will be released and the owner will see your reason.|सिर्फ बिना काम वाली शिफ्ट रद्द करें। नोज़ल फिर से उपलब्ध होंगे और मालिक को कारण दिखेगा।|फक्त काम सुरू न केलेली शिफ्ट रद्द करा. नोजल पुन्हा उपलब्ध होतील आणि मालकाला कारण दिसेल.
+Reason for cancellation|रद्द करने का कारण|रद्द करण्याचे कारण
+Keep shift|शिफ्ट जारी रखें|शिफ्ट सुरू ठेवा
+Confirm cancellation|रद्द करने की पुष्टि करें|रद्द करण्याची पुष्टी करा
+Shift cancelled. The nozzles are available again.|शिफ्ट रद्द हुई। नोज़ल फिर उपलब्ध हैं।|शिफ्ट रद्द झाली. नोजल पुन्हा उपलब्ध आहेत.
+This shift was cancelled.|यह शिफ्ट रद्द हो गई है।|ही शिफ्ट रद्द झाली आहे.
+Enter a reason for cancelling the shift.|शिफ्ट रद्द करने का कारण लिखें।|शिफ्ट रद्द करण्याचे कारण लिहा.
+Resume the shift to check unsaved entries first.|पहले शिफ्ट फिर खोलकर बिना सेव की गई जानकारी जाँचें।|आधी शिफ्ट पुन्हा उघडून जतन न केलेल्या नोंदी तपासा.
+This shift has recorded activity. Review the entries or contact the owner.|इस शिफ्ट में काम दर्ज है। जानकारी जाँचें या मालिक से बात करें।|या शिफ्टमध्ये काम नोंदवले आहे. नोंदी तपासा किंवा मालकाशी संपर्क करा.
+The entries changed. Refresh the shift and check again.|जानकारी बदल गई है। शिफ्ट फिर खोलकर जाँचें।|नोंदी बदलल्या आहेत. शिफ्ट पुन्हा उघडून तपासा.
 Review and submit|जाँचें और जमा करें|तपासा आणि जमा करा
 Submit shift|शिफ्ट जमा करें|शिफ्ट जमा करा
 Shift sent to the owner for review.|शिफ्ट जाँच के लिए मालिक को भेज दी गई है।|शिफ्ट तपासणीसाठी मालकाकडे पाठवली आहे.

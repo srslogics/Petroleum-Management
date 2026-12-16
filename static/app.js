@@ -432,6 +432,7 @@ function showManager(state, {
           active ? '<p>The station shift is already open. Choose your nozzles to join.</p>' : ""}
         <div class="opening-reading-actions">
           <button id="setup-to-nozzles" type="button" class="primary">${canResume ? "Resume shift" : "Choose nozzles"}</button>
+          ${active?.independent ? cancelShiftButton() : ""}
         </div>
       </section>
       <section class="card card-flow" data-setup-step="2" hidden>
@@ -491,6 +492,7 @@ function showManager(state, {
 
   const form = document.getElementById("open-shift");
   bindManagerOpeningStock(active?.business_date);
+  if (active?.independent) bindCancelShift(active);
   const selection = () => new Set(new FormData(form).getAll("nozzle").map(Number));
   const redrawStep = (next, focus = true) => {
     step = next;

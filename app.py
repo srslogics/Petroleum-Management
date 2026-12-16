@@ -116,6 +116,14 @@ CREATE TABLE IF NOT EXISTS shifts (
     opening_json TEXT NOT NULL, submitted_at TEXT, submitted_by INTEGER REFERENCES users(id),
     report_json TEXT
 );
+CREATE TABLE IF NOT EXISTS shift_cancellations (
+    shift_id INTEGER PRIMARY KEY REFERENCES shifts(id), cancelled_by INTEGER NOT NULL REFERENCES users(id),
+    cancelled_at TEXT NOT NULL, reason TEXT NOT NULL
+);
+CREATE VIEW IF NOT EXISTS uncancelled_shifts AS
+    SELECT s.* FROM shifts s WHERE NOT EXISTS (
+        SELECT 1 FROM shift_cancellations c WHERE c.shift_id = s.id
+    );
 CREATE TABLE IF NOT EXISTS manager_shift_nozzles (
     shift_id INTEGER NOT NULL REFERENCES shifts(id),
     manager_id INTEGER NOT NULL REFERENCES users(id),
@@ -449,9 +457,9 @@ def config(db, sid):
     return unpack_config(*execute_many(db, config_queries(sid)))
 
 
-OPEN_SHIFT_QUERY = """SELECT * FROM shifts WHERE station_id = ? AND submitted_at IS NULL
+OPEN_SHIFT_QUERY = """SELECT * FROM uncancelled_shifts WHERE station_id = ? AND submitted_at IS NULL
                       AND json_extract(opening_json, '$.independent') IS NULL"""
-UNRECONCILED_SHIFTS_QUERY = "SELECT * FROM shifts WHERE station_id = ? AND submitted_at IS NULL ORDER BY id"
+UNRECONCILED_SHIFTS_QUERY = "SELECT * FROM uncancelled_shifts WHERE station_id = ? AND submitted_at IS NULL ORDER BY id"
 LATEST_SHIFT_QUERY = """SELECT id, business_date, submitted_at, report_json FROM shifts
                         WHERE station_id = ? AND submitted_at IS NOT NULL ORDER BY id DESC LIMIT 1"""
 NOZZLE_OPENINGS_QUERY = """SELECT n.id, r.reading FROM nozzles n
@@ -520,7 +528,7 @@ def open_shift_public(row):
 
 
 def manager_active_shift(db, sid, manager_id):
-    return db.execute("""SELECT s.* FROM shifts s
+    return db.execute("""SELECT s.* FROM uncancelled_shifts s
         LEFT JOIN shift_tills t ON t.shift_id = s.id AND t.manager_id = ?
         LEFT JOIN manager_shift_finishes f ON f.shift_id = s.id AND f.manager_id = t.manager_id
             AND f.till_version = t.version
@@ -550,7 +558,7 @@ def personal_meter_state(db, sid):
     readings = {row["nozzle_id"]: row["reading"] for row in db.execute(METER_CLOSINGS_QUERY, (sid, sid))}
     busy = {row["nozzle_id"] for row in db.execute("""
         SELECT DISTINCT n.value AS nozzle_id
-        FROM shifts s JOIN shift_tills t ON t.shift_id = s.id
+        FROM uncancelled_shifts s JOIN shift_tills t ON t.shift_id = s.id
         LEFT JOIN manager_shift_finishes f ON f.shift_id = s.id AND f.manager_id = t.manager_id
             AND f.till_version = t.version
         LEFT JOIN manager_shift_nozzles p ON p.shift_id = s.id AND p.manager_id = t.manager_id
@@ -659,7 +667,7 @@ def start_shift(db, user, body):
     if selected_slot is not None and (type(selected_slot) is not int or selected_slot not in (1, 2, 3)):
         fail("Choose Shift 1, Shift 2 or Shift 3.")
     with transaction(db, immediate=True):
-        if not independent and db.execute("""SELECT 1 FROM shifts WHERE station_id = ? AND submitted_at IS NULL
+        if not independent and db.execute("""SELECT 1 FROM uncancelled_shifts WHERE station_id = ? AND submitted_at IS NULL
                 AND json_extract(opening_json, '$.independent') = 1 LIMIT 1""", (sid,)).fetchone():
             fail("Reload the Manager app to start your own shift.", 409)
         state = manager_state(db, sid, in_write=True, manager_id=user["id"] if independent else None)
@@ -800,7 +808,7 @@ def save_manager_shift_nozzles(db, user, shift_id, body):
 
 def active_opening_readings(db, user, method, shift_id, body):
     with transaction(db, immediate=method == "POST"):
-        shift = db.execute("SELECT opening_json, submitted_at FROM shifts WHERE id = ? AND station_id = ?",
+        shift = db.execute("SELECT opening_json, submitted_at FROM uncancelled_shifts WHERE id = ? AND station_id = ?",
                            (shift_id, user["station_id"])).fetchone()
         if not shift:
             fail("Shift not found.", 404)
@@ -900,7 +908,7 @@ def save_shift_credit(db, user, body, credit_id=None):
     if action not in (("record",) if credit_id is None else ("edit", "void")):
         fail("Choose a valid credit action.")
     with transaction(db, immediate=True):
-        active = db.execute("SELECT id FROM shifts WHERE station_id = ? AND id = ? AND submitted_at IS NULL",
+        active = db.execute("SELECT id FROM uncancelled_shifts WHERE station_id = ? AND id = ? AND submitted_at IS NULL",
                             (sid, shift_id)).fetchone()
         if not active:
             fail("The shift has closed or changed. Refresh Money before recording credit.", 409)
@@ -945,7 +953,7 @@ def shift_testing_litres(report, fuel):
 def submit_shift(db, user, shift_id, body, *, revision=False, from_draft=False, after_handoff=False):
     sid = user["station_id"]
     with transaction(db, immediate=True):
-        row = db.execute("SELECT * FROM shifts WHERE id = ? AND station_id = ?", (shift_id, sid)).fetchone()
+        row = db.execute("SELECT * FROM uncancelled_shifts WHERE id = ? AND station_id = ?", (shift_id, sid)).fetchone()
         if not row:
             fail("Shift not found.", 404)
         if row["submitted_at"] and not revision:
@@ -988,7 +996,7 @@ def submit_shift(db, user, shift_id, body, *, revision=False, from_draft=False, 
         if revision:
             if not row["submitted_at"]:
                 fail("Only a submitted shift can be corrected.", 409)
-            if db.execute("SELECT 1 FROM shifts WHERE station_id = ? AND id > ? LIMIT 1", (sid, shift_id)).fetchone():
+            if db.execute("SELECT 1 FROM uncancelled_shifts WHERE station_id = ? AND id > ? LIMIT 1", (sid, shift_id)).fetchone():
                 fail("A later shift already uses these readings. Resolve through a documented clarification; historical figures cannot be rewritten.", 409)
             if db.execute("SELECT 1 FROM bank_records WHERE station_id = ? AND source = ?", (sid, f"shift:{shift_id}")).fetchone():
                 fail("This shift has bank reconciliation records. Its figures cannot be rewritten.", 409)
@@ -1136,12 +1144,56 @@ def submit_shift(db, user, shift_id, body, *, revision=False, from_draft=False, 
         return result
 
 
+def cancel_personal_shift(db, user, shift_id, body):
+    sid, manager = user["station_id"], user["id"]
+    reason = required_note(body.get("reason"), "a reason for cancelling the shift", 500)
+    with transaction(db, immediate=True):
+        row = db.execute("SELECT * FROM shifts WHERE id = ? AND station_id = ? AND opened_by = ?",
+                         (shift_id, sid, manager)).fetchone()
+        if not row:
+            fail("Shift not found.", 404)
+        opening = json.loads(row["opening_json"])
+        if not opening.get("independent") or opening.get("manager_id") != manager:
+            fail("Only your own personal shift can be cancelled.", 409)
+        if db.execute("SELECT 1 FROM shift_cancellations WHERE shift_id = ?", (shift_id,)).fetchone():
+            return {"cancelled": True}
+        if row["submitted_at"] or db.execute(
+                "SELECT 1 FROM manager_shift_finishes WHERE shift_id = ?", (shift_id,)).fetchone():
+            fail("This shift has already been handed over.", 409)
+        saved = unpack_draft(db.execute(*draft_query(sid, shift_id)).fetchone())
+        if type(body.get("draft_version")) is not int or body["draft_version"] != saved["version"]:
+            fail("The entries changed. Refresh the shift and check again.", 409)
+        data = saved["data"] or {}
+        readings = {"closing_" + str(n["id"]): n["opening"] for n in opening["nozzles"]}
+        activity = "This shift has recorded activity. Review the entries or contact the owner."
+        for key, value in data.get("values", {}).items():
+            if not value or key in ("shift_note", "expense_note"):
+                continue
+            try:
+                amount = Decimal(value)
+                if not amount.is_finite() or amount != Decimal(readings.get(key, 0)).scaleb(-3):
+                    fail(activity, 409)
+            except (InvalidOperation, ValueError):
+                fail(activity, 409)
+        tills = load_tills(db, shift_id)
+        if (any(data.get("entries", {}).values()) or len(tills) != 1
+                or any(t["closed_at"] or t["cash"] or t["expenses"] or t["counted"] or any(t["entries"].values())
+                       for t in tills)
+                or db.execute(*pending_credit_query(sid, shift_id)).fetchone()
+                or db.execute("""SELECT 1 FROM automation_imports WHERE station_id = ?
+                                 AND matched_type = 'shift' AND matched_id = ?""", (sid, str(shift_id))).fetchone()):
+            fail(activity, 409)
+        db.execute("INSERT INTO shift_cancellations (shift_id, cancelled_by, cancelled_at, reason) VALUES (?, ?, ?, ?)",
+                   (shift_id, manager, now(), reason))
+        return {"cancelled": True}
+
+
 def manager_finish_shift(db, user, shift_id, body):
     sid = user["station_id"]
     manager_id = user["id"]
     action = body.get("action")
     with transaction(db, immediate=True):
-        row = db.execute("SELECT * FROM shifts WHERE station_id = ? AND id = ?", (sid, shift_id)).fetchone()
+        row = db.execute("SELECT * FROM uncancelled_shifts WHERE station_id = ? AND id = ?", (sid, shift_id)).fetchone()
         if not row:
             fail("Shift not found.", 404)
         if row["submitted_at"]:
@@ -1564,7 +1616,7 @@ def save_nozzle_openings(db, sid, readings):
 def shift_meter_readings(db, user, method, shift_id, body):
     sid = user["station_id"]
     with transaction(db, immediate=method == "POST"):
-        shift = db.execute("SELECT * FROM shifts WHERE station_id = ? AND id = ?", (sid, shift_id)).fetchone()
+        shift = db.execute("SELECT * FROM uncancelled_shifts WHERE station_id = ? AND id = ?", (sid, shift_id)).fetchone()
         if not shift:
             fail("Shift not found.", 404)
         if shift["submitted_at"]:
@@ -1814,7 +1866,7 @@ def active_shift_summary(row):
 
 def business_queries(sid):
     return [
-        ("SELECT s.*, u.name AS opener FROM shifts s JOIN users u ON u.id = s.opened_by WHERE s.station_id = ? ORDER BY s.id", (sid,)),
+        ("SELECT s.*, u.name AS opener FROM uncancelled_shifts s JOIN users u ON u.id = s.opened_by WHERE s.station_id = ? ORDER BY s.id", (sid,)),
         ("SELECT * FROM customers WHERE station_id = ?", (sid,)),
         ("SELECT r.*, u.name AS actor FROM repayments r JOIN users u ON u.id = r.user_id WHERE r.station_id = ? ORDER BY r.id", (sid,)),
         ("SELECT b.*, u.name AS actor FROM bank_records b JOIN users u ON u.id = b.user_id WHERE b.station_id = ? ORDER BY b.id", (sid,)),
@@ -1985,11 +2037,15 @@ def business_state(db, sid, *, in_write=False, results=None):
 
 
 def operations_state(db, sid):
-    shifts, tills, tanks, corrections, fuels, petrol, diesel = read_snapshot(db, [
-        ("""SELECT s.*, u.name AS opener FROM shifts s JOIN users u ON u.id = s.opened_by
+    cancelled, shifts, tills, tanks, corrections, fuels, petrol, diesel = read_snapshot(db, [
+        ("""SELECT s.id, s.business_date, s.opened_at, u.name AS manager, c.cancelled_at, c.reason,
+                   json_extract(s.opening_json, '$.shift_slot') AS shift_slot
+            FROM shift_cancellations c JOIN shifts s ON s.id = c.shift_id JOIN users u ON u.id = c.cancelled_by
+            WHERE s.station_id = ? ORDER BY c.cancelled_at DESC, s.id DESC""", (sid,)),
+        ("""SELECT s.*, u.name AS opener FROM uncancelled_shifts s JOIN users u ON u.id = s.opened_by
             WHERE s.station_id = ? AND s.submitted_at IS NULL ORDER BY s.id""", (sid,)),
         ("""SELECT t.shift_id, u.name AS manager, t.closed_at, f.manager_id IS NOT NULL AS finished FROM shift_tills t
-            JOIN shifts s ON s.id = t.shift_id JOIN users u ON u.id = t.manager_id
+            JOIN uncancelled_shifts s ON s.id = t.shift_id JOIN users u ON u.id = t.manager_id
             LEFT JOIN manager_shift_finishes f ON f.shift_id = t.shift_id AND f.manager_id = t.manager_id
                 AND f.till_version = t.version
             WHERE s.station_id = ? AND s.submitted_at IS NULL ORDER BY t.manager_id""", (sid,)),
@@ -2006,7 +2062,7 @@ def operations_state(db, sid):
         by_shift[till["shift_id"]].append({"manager": till["manager"], "closed": till["closed_at"] is not None,
                                          "finished": bool(till["finished"])})
     pending = [active_shift_summary(row) | {"till_status": by_shift[row["id"]]} for row in shifts]
-    return {"active": pending[0] if pending else None, "pending_shifts": pending,
+    return {"active": pending[0] if pending else None, "pending_shifts": pending, "cancelled_shifts": list(map(dict, cancelled)),
             "tanks": {row["fuel"]: dict(row) for row in tanks}, "stock": stock,
             "corrections": list(map(dict, corrections))}
 
@@ -2488,7 +2544,8 @@ class Request:
                 return manager_past_shift(db, user, method, int(past[1]), data)
             status = re.fullmatch(r"/shifts/([0-9]{1,18})/status", route)
             if status and method == "GET":
-                shift = db.execute("""SELECT s.submitted_at, f.manager_id IS NOT NULL AS finished
+                shift = db.execute("""SELECT s.submitted_at, f.manager_id IS NOT NULL AS finished,
+                        EXISTS(SELECT 1 FROM shift_cancellations c WHERE c.shift_id = s.id) AS cancelled
                     FROM shifts s LEFT JOIN shift_tills t ON t.shift_id = s.id AND t.manager_id = ?
                     LEFT JOIN manager_shift_finishes f ON f.shift_id = s.id AND f.manager_id = t.manager_id
                         AND f.till_version = t.version
@@ -2498,7 +2555,11 @@ class Request:
                                    (user["id"], int(status[1]), user["station_id"], user["id"])).fetchone()
                 if shift is None:
                     fail("Shift not found.", 404)
-                return {"submitted": shift["submitted_at"] is not None, "finished": bool(shift["finished"])}
+                return {"submitted": shift["submitted_at"] is not None, "finished": bool(shift["finished"]),
+                        "cancelled": bool(shift["cancelled"])}
+            cancel = re.fullmatch(r"/shifts/([0-9]{1,18})/cancel", route)
+            if cancel and method == "POST":
+                return cancel_personal_shift(db, user, int(cancel[1]), data)
             finish = re.fullmatch(r"/shifts/([0-9]{1,18})/finish-work", route)
             if finish and method == "POST":
                 return manager_finish_shift(db, user, int(finish[1]), data)
