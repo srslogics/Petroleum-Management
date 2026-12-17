@@ -13,7 +13,7 @@ import sqlite3
 import time
 from contextlib import closing
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation
 from getpass import getpass
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
@@ -26,6 +26,7 @@ from zoneinfo import ZoneInfo
 from automation import AUTOMATION_SCHEMA, Automation, accept_feed
 from security import Throttle, client_address
 from contacts import CONTACTS_SCHEMA, contact_query, contacts_route
+from shift_metrics import owner_metrics, shift_testing_litres
 from financial import FINANCIAL_SCHEMA, financial_queries, journal_route, ledger_report, validate_fuel_payment
 from mfa import MFA, MFA_SCHEMA, mfa_cipher
 from manager_drafts import DRAFT_SCHEMA, draft_route, draft_query, save_draft, unpack_draft
@@ -847,7 +848,7 @@ def report(db, sid, shift_id):
     review = None
     if row["reviewed_at"]:
         review = {key: row[key] for key in ("reviewed_at", "review_note", "reviewer")}
-    return {"shift_slot": shift_slot(row["opened_at"]), **shift_identity(row), **json.loads(row["report_json"]),
+    return {"shift_slot": shift_slot(row["opened_at"]), **shift_identity(row), **owner_metrics(json.loads(row["report_json"])),
             "submitted_at": row["submitted_at"], "submitter": row["submitter"], "review": review,
             "version": hashlib.sha256(row["report_json"].encode()).hexdigest(),
             "corrections": correction_list(db, sid, shift_id),
@@ -939,17 +940,6 @@ def save_shift_credit(db, user, body, credit_id=None):
     return {"ok": True}
 
 
-def fuel_sales_amount(litres, rate):
-    return int((Decimal(litres) * rate / 1000).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
-
-
-def shift_testing_litres(report, fuel):
-    recorded = report["fuels"][fuel].get("testing_fuel")
-    if recorded is not None:
-        return recorded
-    return sum(n.get("testing_fuel", 0) for n in report["nozzles"] if n["fuel"] == fuel)
-
-
 def submit_shift(db, user, shift_id, body, *, revision=False, from_draft=False, after_handoff=False):
     sid = user["station_id"]
     with transaction(db, immediate=True):
@@ -972,13 +962,16 @@ def submit_shift(db, user, shift_id, body, *, revision=False, from_draft=False, 
                 fail("The shift entries changed. Reopen the review to see the latest figures.", 409)
             data = saved["data"] or {"values": {}, "entries": {}}
             values = data["values"]
+            overrides = mapping(body.get("testing_corrections", {}), "testing corrections", FUELS)
+            if overrides and user["role"] != "owner":
+                fail("Only the owner can correct testing at reconciliation.", 403)
             body = {
                 "draft_version": saved["version"],
                 "till_revision": body.get("till_revision"),
                 "closings": {str(nozzle["id"]): values.get(f"closing_{nozzle['id']}") for nozzle in draft["nozzles"]},
                 "testing_fuel": {key: values["testing_" + key]
                                  for key in (*FUELS, *(str(n["id"]) for n in draft["nozzles"]))
-                                 if "testing_" + key in values},
+                                 if "testing_" + key in values} | overrides,
                 "collections": {method: values.get(method) for method in ("upi", "card")},
                 "fleet_payments": {method: values.get(method) for method in FLEET_METHODS},
                 "deliveries": {fuel: values.get("delivery_" + fuel) for fuel in FUELS},
@@ -1062,10 +1055,9 @@ def submit_shift(db, user, shift_id, body, *, revision=False, from_draft=False, 
         fuels = {}
         for fuel in FUELS:
             rate = draft["rates"][fuel]
-            sales = fuel_sales_amount(litres[fuel], rate)
             delivered = [entry["quantity"] for entry in entries["deliveries"] if entry["fuel"] == fuel]
             fuels[fuel] = {
-                "litres": litres[fuel], "rate": rate, "sales": sales,
+                "litres": litres[fuel], "rate": rate,
                 "delivery": sum(delivered) if delivered else (
                     number(deliveries_input.get(fuel), 3, f"{fuel} delivery", optional=True) or 0),
                 "physical": number(physical_input.get(fuel), 3, f"{fuel} physical stock", optional=True),
@@ -1093,7 +1085,6 @@ def submit_shift(db, user, shift_id, body, *, revision=False, from_draft=False, 
             counted = number(body.get("counted"), 2, "actual cash counted")
             opening_cash = 0
         expected = opening_cash + collections["cash"] - expenses
-        sales = sum(item["sales"] for item in fuels.values())
         fleet_input = mapping(body.get("fleet_payments", {}), "HP Pay and DT Plus payments", FLEET_METHODS)
         fleet = original.get("fleet_payments", {}).copy() if original else {}
         for method, amount in fleet_input.items():
@@ -1102,8 +1093,8 @@ def submit_shift(db, user, shift_id, body, *, revision=False, from_draft=False, 
         payload = {
             "nozzles": draft["nozzles"], "fuels": fuels, "collections": collections,
             "expenses": expenses, "counted": counted, "expected": expected,
-            "cash_difference": counted - expected, "sales": sales,
-            "collection_total": collection_total, "collection_difference": collection_total - sales,
+            "cash_difference": counted - expected,
+            "collection_total": collection_total,
             "expense_note": note(body.get("expense_note", ""), "an expense note"),
             "shift_note": note(body.get("shift_note", ""), "shift notes", 1000), "entries": entries,
             "shift_slot": draft.get("shift_slot", shift_slot(row["opened_at"])),
@@ -1112,6 +1103,19 @@ def submit_shift(db, user, shift_id, body, *, revision=False, from_draft=False, 
             payload.update(tills=tills, opening_cash=opening_cash)
         if any(fleet.values()):
             payload["fleet_payments"] = dict.fromkeys(FLEET_METHODS, 0) | fleet
+        payload = owner_metrics(payload)
+        for fuel, item in payload["fuels"].items():
+            if original and "original_testing_fuel" in original["fuels"][fuel]:
+                item["original_testing_fuel"] = original["fuels"][fuel]["original_testing_fuel"]
+            if from_draft and fuel in overrides:
+                prior = draft_testing(values, draft["nozzles"], fuel)
+                if overrides[fuel] in (None, ""):
+                    fail("Enter the corrected testing litres.")
+                if prior <= item["litres"]:
+                    fail("Only excessive testing readings can be corrected at reconciliation.")
+                item["original_testing_fuel"] = prior
+            if item["testing_fuel"] > item["litres"]:
+                fail(f"{fuel} testing cannot exceed the meter litres.")
         if revision:
             prior_review = db.execute("SELECT * FROM reviews WHERE shift_id = ?", (shift_id,)).fetchone()
             db.execute("""INSERT INTO shift_revisions(station_id, shift_id, user_id, created_at, reason, original_json, replacement_json, original_review)
@@ -1253,6 +1257,7 @@ def manager_finish_shift(db, user, shift_id, body):
             for other in tills:
                 if other["manager_id"] != manager_id and finished.get(other["manager_id"]) != other["version"]:
                     unfinished_elsewhere.update(selections.get(other["manager_id"], [n["id"] for n in opening["nozzles"]]))
+        movement = dict.fromkeys(FUELS, 0)
         for nozzle in opening["nozzles"]:
             if selected is not None and nozzle["id"] not in selected:
                 continue
@@ -1261,10 +1266,15 @@ def manager_finish_shift(db, user, shift_id, body):
             number(values.get(f'testing_{nozzle["id"]}'), 3, f'{nozzle["code"]} testing fuel', optional=True)
             if nozzle["opening"] is None or closing < nozzle["opening"]:
                 fail(f"Check the opening and closing readings for {nozzle['code']}.")
+            movement[nozzle["fuel"]] += closing - nozzle["opening"]
             if independent or (body.get("personal") is True and nozzle["id"] not in unfinished_elsewhere):
                 db.execute("""INSERT INTO manager_meter_handoffs VALUES (?, ?, ?)
                     ON CONFLICT(shift_id, nozzle_id) DO UPDATE SET reading = excluded.reading""",
                            (shift_id, nozzle["id"], closing))
+        if independent:
+            for fuel in FUELS:
+                if draft_testing(values, opening["nozzles"], fuel) > movement[fuel]:
+                    fail(f"{fuel} testing cannot exceed the meter litres.")
         db.execute("""INSERT INTO manager_shift_finishes VALUES (?, ?, ?)
                       ON CONFLICT(shift_id, manager_id) DO UPDATE SET till_version = excluded.till_version""",
                    (shift_id, manager_id, till["version"]))
@@ -1298,7 +1308,7 @@ def owner_state(db, sid, selected):
     queries = [
         *config_queries(sid), *(stock_query(sid, fuel) for fuel in FUELS),
         ("SELECT 1 FROM opening_stock_confirmations WHERE station_id = ?", (sid,)),
-        ("""SELECT s.id, s.submitted_at, s.report_json, u.name AS submitter, r.reviewed_at
+        ("""SELECT s.id, s.opened_at, s.submitted_at, s.report_json, u.name AS submitter, r.reviewed_at
             FROM shifts s JOIN users u ON u.id = s.submitted_by LEFT JOIN reviews r ON r.shift_id = s.id
             WHERE s.station_id = ? AND s.business_date = ? AND s.submitted_at IS NOT NULL ORDER BY s.id DESC""",
          (sid, selected)),
@@ -1307,6 +1317,7 @@ def owner_state(db, sid, selected):
     business = business_state(db, sid, results=business_rows)
     setup = unpack_config(fuels, nozzles)
     daily = {fuel: {"litres": 0, "sales": 0} for fuel in FUELS}
+    rates = {fuel: [] for fuel in FUELS}
     stock = {}
     for fuel, totals in zip(FUELS, (petrol[0], diesel[0])):
         opening = setup["fuels"][fuel]["opening_stock"]
@@ -1319,17 +1330,21 @@ def owner_state(db, sid, selected):
         }
     shifts = []
     for row in rows:
-        payload = json.loads(row["report_json"])
+        payload = owner_metrics(json.loads(row["report_json"]))
         for fuel in FUELS:
-            for field in ("litres", "sales"):
-                daily[fuel][field] += payload["fuels"][fuel][field]
+            item = payload["fuels"][fuel]
+            daily[fuel]["litres"] += item["sold_litres"]
+            daily[fuel]["sales"] += item["sales"]
+            if item["litres"] and item["rate"] not in rates[fuel]:
+                rates[fuel].append(item["rate"])
         shifts.append({key: row[key] for key in ("id", "submitted_at", "submitter", "reviewed_at")} | {
             "sales": payload["sales"], "cash_difference": payload["cash_difference"],
+            "shift_slot": payload.get("shift_slot", shift_slot(row["opened_at"])),
         })
-    return {"date": selected, "daily": daily, "stock": stock, "shifts": shifts, "setup": setup,
+    return {"date": selected, "daily": daily, "rates": rates, "stock": stock, "shifts": shifts, "setup": setup,
             "can_edit_opening_stock": not petrol[0]["submitted"],
             "opening_stock_confirmed": bool(stock_confirmation or any(row["opening_stock"] for row in fuels)),
-            "business": {"active": business["active"], "tanks": business["tanks"],
+            "business": {"active": business["active"], "active_shifts": business["active_shifts"], "tanks": business["tanks"],
                          "exceptions_count": sum(not issue["acknowledgement"] for issue in business["exceptions"]),
                          "customer_balance": business["unallocated_credit"] + sum(c["balance"] for c in business["customers"]),
                          "market_balance": sum(item["balance"] for item in business["market_receivables"])}}
@@ -1381,7 +1396,13 @@ def manager_daily_stock(db, user, day, body=None):
 
 def daily_owner_report(db, sid, selected, *, in_write=False):
     reader = (lambda connection, queries: [list(result) for result in execute_many(connection, queries)]) if in_write else read_snapshot
-    opening_rows, prior_rows, daily_stock, rows = reader(db, [
+    pending, opening_rows, prior_rows, daily_stock, rows = reader(db, [
+        ("""SELECT s.id, u.name AS manager, json_extract(s.opening_json, '$.shift_slot') AS slot
+            FROM uncancelled_shifts s JOIN users u ON u.id = s.opened_by
+            WHERE s.station_id = ? AND s.business_date = ? AND s.submitted_at IS NULL
+            AND EXISTS (SELECT 1 FROM manager_shift_finishes f JOIN shift_tills t ON t.shift_id=f.shift_id
+                        AND t.manager_id=f.manager_id AND t.version=f.till_version WHERE f.shift_id = s.id)
+            ORDER BY s.id""", (sid, selected)),
         ("SELECT fuel, opening_stock FROM fuels WHERE station_id = ?", (sid,)),
         ("""
         SELECT
@@ -1418,31 +1439,36 @@ def daily_owner_report(db, sid, selected, *, in_write=False):
     shifts = []
     nozzles = {}
     for row in rows:
-        payload = json.loads(row["report_json"])
+        payload = owner_metrics(json.loads(row["report_json"]))
         for method in METHODS:
             payments[method] += payload["collections"].get(method, 0)
         for method, amount in payload.get("fleet_payments", {}).items():
             fleet[method] += amount
         for field in ("expenses", "expected", "counted", "cash_difference"):
-            till[field] += payload[field]
+            if payload[field] is None:
+                till[field] = None
+            elif till[field] is not None:
+                till[field] += payload[field]
         till["opening_cash"] += payload.get("opening_cash", 0)
         for drawer in payload.get("tills") or [payload]:
             variance = drawer["cash_difference"]
+            if variance is None:
+                continue
             till["shortage"] += max(0, -variance)
             till["overage"] += max(0, variance)
         shift_fuels = {}
         for fuel, summary in fuels.items():
             entry = payload["fuels"][fuel]
             meter_litres = entry["litres"]
-            testing = shift_testing_litres(payload, fuel)
-            sold = max(0, meter_litres - testing)
+            testing = entry["testing_fuel"]
+            sold = entry["sold_litres"]
             shift_fuels[fuel] = entry | {
-                "litres": sold, "sales": fuel_sales_amount(sold, entry["rate"]),
+                "litres": sold,
                 "meter_litres": meter_litres, "testing_fuel": testing,
             }
             for field in ("litres", "sales", "delivery", "meter_litres", "testing_fuel"):
                 summary[field] += shift_fuels[fuel][field]
-            if entry["rate"] not in summary["rates"]:
+            if meter_litres and entry["rate"] not in summary["rates"]:
                 summary["rates"].append(entry["rate"])
             summary["closing_stock"] += entry["delivery"] - meter_litres
             if entry.get("physical") is not None:
@@ -1458,7 +1484,7 @@ def daily_owner_report(db, sid, selected, *, in_write=False):
             meter["closing"] = nozzle["closing"]
             meter["litres"] += nozzle["litres"]
             meter["testing_fuel"] += nozzle.get("testing_fuel", 0)
-        shift_sales = sum(fuel["sales"] for fuel in shift_fuels.values())
+        shift_sales = payload["sales"]
         fields = ("id", "opened_at", "submitted_at", "submitter", "reviewed_at", "review_note", "reviewer",
                   "pending_manager_edits")
         shifts.append({key: row[key] for key in fields} | {
@@ -1474,7 +1500,7 @@ def daily_owner_report(db, sid, selected, *, in_write=False):
     sales = sum(fuel["sales"] for fuel in fuels.values())
     accounted = sum(payments.values()) + sum(fleet.values())
     return {
-        "date": selected, "payments": payments, "fleet_payments": fleet, "till": till, "fuels": fuels, "shifts": shifts,
+        "date": selected, "pending": list(map(dict, pending)), "payments": payments, "fleet_payments": fleet, "till": till, "fuels": fuels, "shifts": shifts,
         "recorded_opening_stock": daily_stock_public(daily_stock[0] if daily_stock else None, selected, editable=selected == now()[:10]),
         "testing_fuel": sum(fuel["testing_fuel"] for fuel in fuels.values()),
         "nozzles": list(nozzles.values()), "sales": sales, "litres": sum(fuel["litres"] for fuel in fuels.values()),
@@ -1613,6 +1639,12 @@ def save_nozzle_openings(db, sid, readings):
         db.execute("UPDATE shifts SET opening_json = ? WHERE id = ?", (json.dumps(openings[shift_id]), shift_id))
 
 
+def draft_testing(values, nozzles, fuel):
+    keys = ["testing_" + fuel] if "testing_" + fuel in values else [
+        f"testing_{n['id']}" for n in nozzles if n["fuel"] == fuel]
+    return sum(number(values.get(k), 3, f"{fuel} testing", optional=True) or 0 for k in keys)
+
+
 def shift_meter_readings(db, user, method, shift_id, body):
     sid = user["station_id"]
     with transaction(db, immediate=method == "POST"):
@@ -1628,6 +1660,7 @@ def shift_meter_readings(db, user, method, shift_id, body):
         if method == "GET":
             tills = load_tills(db, shift_id) if opening.get("per_till") else []
             return {"version": draft["version"], "till_revision": till_revision(tills), "tills": tills,
+                    "testing": {fuel: draft_testing(data["values"], nozzles, fuel) for fuel in FUELS},
                     "nozzles": [
                 {**nozzle, "closing": data["values"].get(f'closing_{nozzle["id"]}', "")} for nozzle in nozzles]}
         if type(body.get("version")) is not int or body["version"] != draft["version"]:
@@ -1866,7 +1899,10 @@ def active_shift_summary(row):
 
 def business_queries(sid):
     return [
-        ("SELECT s.*, u.name AS opener FROM uncancelled_shifts s JOIN users u ON u.id = s.opened_by WHERE s.station_id = ? ORDER BY s.id", (sid,)),
+        ("""SELECT s.*, u.name AS opener,
+                EXISTS(SELECT 1 FROM manager_shift_finishes f JOIN shift_tills t ON t.shift_id=f.shift_id
+                       AND t.manager_id=f.manager_id AND t.version=f.till_version WHERE f.shift_id = s.id) AS handed_over
+                FROM uncancelled_shifts s JOIN users u ON u.id = s.opened_by WHERE s.station_id = ? ORDER BY s.id""", (sid,)),
         ("SELECT * FROM customers WHERE station_id = ?", (sid,)),
         ("SELECT r.*, u.name AS actor FROM repayments r JOIN users u ON u.id = r.user_id WHERE r.station_id = ? ORDER BY r.id", (sid,)),
         ("SELECT b.*, u.name AS actor FROM bank_records b JOIN users u ON u.id = b.user_id WHERE b.station_id = ? ORDER BY b.id", (sid,)),
@@ -1925,11 +1961,11 @@ def business_state(db, sid, *, in_write=False, results=None):
     for row in shifts:
         if not row["submitted_at"]:
             active = active_shift_summary(row)
-            active_shifts.append({key: active[key] for key in ("id", "opener", "business_date")})
-            if active["overdue"]:
+            active_shifts.append({"handed_over": bool(row["handed_over"])} | {key: active[key] for key in ("id", "opener", "business_date")})
+            if active["overdue"] and not row["handed_over"]:
                 issue(f"overdue:{row['id']}", "Overdue shift", f"Shift #{row['id']} has been open for {active['hours']:.1f} hours.", row["opened_at"], row["id"])
             continue
-        payload = json.loads(row["report_json"])
+        payload = owner_metrics(json.loads(row["report_json"]))
         shift_id = row["id"]
         if payload.get("tills"):
             for till in payload["tills"]:
@@ -1949,6 +1985,10 @@ def business_state(db, sid, *, in_write=False, results=None):
             issue(f"review:{shift_id}", "Pending review", f"Shift #{shift_id} is awaiting owner review.", hashlib.sha256(row["report_json"].encode()).hexdigest(), shift_id)
         for fuel in FUELS:
             item = payload["fuels"][fuel]
+            if item["testing_fuel"] > item["litres"]:
+                issue(f"testing:{shift_id}:{fuel}", "Check testing fuel",
+                      f"Shift #{shift_id} · {fuel} testing exceeds the meter litres.",
+                      item["testing_fuel"] - item["litres"], shift_id)
             stock[fuel] += item["delivery"] - item["litres"]
             if item["physical"] is not None and item["physical"] != stock[fuel]:
                 diff = item["physical"] - stock[fuel]
@@ -1970,8 +2010,10 @@ def business_state(db, sid, *, in_write=False, results=None):
             item["sales"] += entry["amount"]
             item["transactions"].append({"date": row["business_date"], "type": "Credit sale", "amount": entry["amount"],
                                          "reference": entry["reference"], "note": entry["note"], "shift_id": shift_id})
-        for method in ("upi", "card", "cash"):
-            expected = max(0, payload["counted"] - payload.get("opening_cash", 0)) if method == "cash" else payload["collections"][method]
+        received = payload["collections"] | payload.get("fleet_payments", {})
+        received["cash"] = max(0, payload["counted"] - payload.get("opening_cash", 0))
+        for method in ("upi", "card", "cash", *FLEET_METHODS):
+            expected = received.get(method, 0)
             if expected:
                 receivable(f"shift:{shift_id}", method, expected, f"Shift #{shift_id} · {row['business_date']}", row["business_date"])
     for row in repayments:
@@ -2013,8 +2055,9 @@ def business_state(db, sid, *, in_write=False, results=None):
             issue("low:" + row["fuel"], "Low stock", f"{row['fuel']}: {stock[row['fuel']] / 1000:,.3f} L remaining.", stock[row["fuel"]])
     for item in settlements:
         if item["remaining"] > 0:
+            label = {"hp_pay": "HP Pay", "dt_plus": "DT Plus", "upi": "UPI"}.get(item["method"], item["method"])
             issue(f"bank:{item['source']}:{item['method']}", "Cash awaiting deposit" if item["method"] == "cash" else "Pending bank settlement",
-                  f"{item['label']}, {item['method']}: ₹{item['remaining'] / 100:,.2f} outstanding.", item["remaining"])
+                  f"{item['label']}, {label}: ₹{item['remaining'] / 100:,.2f} outstanding.", item["remaining"])
     if unallocated:
         issue("unallocated-credit", "Unallocated customer credit", f"₹{unallocated / 100:,.2f} credit needs customer allocation.", unallocated)
     for row in corrections:

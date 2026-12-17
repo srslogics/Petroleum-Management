@@ -5,6 +5,7 @@ from calendar import monthrange
 import json
 import sqlite3
 
+from shift_metrics import owner_metrics
 from database import execute_many, transaction
 
 
@@ -26,6 +27,8 @@ ACCOUNTS = {
     "1010": ("Bank", "Asset"),
     "1020": ("UPI clearing", "Asset"),
     "1030": ("Card clearing", "Asset"),
+    "1040": ("HP Pay clearing", "Asset"),
+    "1050": ("DT Plus clearing", "Asset"),
     "1100": ("Fuel credit receivable", "Asset"),
     "1110": ("Other receivables", "Asset"),
     "1120": ("Unassigned fuel credit", "Asset"),
@@ -61,7 +64,7 @@ ACCOUNTS = {
 }
 PARTY_ACCOUNTS = {"1100": 1, "1110": 1, "2000": -1}
 AUTO_CONTROLS = {*PARTY_ACCOUNTS, "1120", "1130", "2010"}
-PAYMENT_ACCOUNTS = {"cash": "1000", "bank": "1010", "upi": "1020", "card": "1030"}
+PAYMENT_ACCOUNTS = {"cash": "1000", "bank": "1010", "upi": "1020", "card": "1030", "hp_pay": "1040", "dt_plus": "1050"}
 RECEIVABLE_OFFSETS = {"invoice": "4100", "supplier": "5600", "loan": "1140", "reimbursement": "5610",
                       "opening": "3000", "other": "9030"}
 
@@ -102,9 +105,10 @@ def record_postings(row, source, day, title, lines, *, void=None, reference=None
 
 
 def shift_lines(payload, part):
-    collections = payload["collections"]
+    payload = owner_metrics(payload)
+    collections = payload["collections"] | payload.get("fleet_payments", {})
     if part == "sales":
-        lines = [journal_line(PAYMENT_ACCOUNTS[method], collections.get(method, 0)) for method in ("cash", "upi", "card")]
+        lines = [journal_line(PAYMENT_ACCOUNTS[method], collections.get(method, 0)) for method in ("cash", "upi", "card", "hp_pay", "dt_plus")]
         credit = [line for line in payload.get("entries", {}).get("payments", []) if line["method"] == "credit"]
         lines.extend(journal_line("1100", row["amount"], party=row["party"]) for row in credit)
         lines.append(journal_line("1120", collections.get("credit", 0) - sum(row["amount"] for row in credit)))
@@ -114,7 +118,7 @@ def shift_lines(payload, part):
     if part == "expenses":
         amount = payload["expenses"]
         return [journal_line("5100", amount), journal_line("1000", -amount)]
-    difference = payload["cash_difference"]
+    difference = sum(t["cash_difference"] or 0 for t in payload.get("tills") or [payload])
     return [journal_line("1000", difference), journal_line("9010", -difference)]
 
 

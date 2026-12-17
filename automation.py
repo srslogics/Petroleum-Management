@@ -143,8 +143,8 @@ class Automation:
             ident=nozzle.casefold()+'|'+observed
         else:
             method=self.text(row.get('method') or ('bank' if kind=='bank' else ''),'payment method',20).lower()
-            method={'upi payment':'upi','credit card':'card','debit card':'card','neft':'bank','imps':'bank','rtgs':'bank'}.get(method,method)
-            if method not in (('cash','upi','card','bank') if kind=='bank' else ('cash','upi','card')):self.fail('Choose cash, UPI or card for payments; bank is also allowed on bank statements.')
+            method={'hp pay':'hp_pay','dt plus':'dt_plus','upi payment':'upi','credit card':'card','debit card':'card','neft':'bank','imps':'bank','rtgs':'bank'}.get(method,method)
+            if method not in (('cash','upi','card','bank','hp_pay','dt_plus') if kind=='bank' else ('cash','upi','card')):self.fail('Choose cash, UPI or card for payments; bank is also allowed on bank statements.')
             direction=self.text(row.get('direction') or 'credit','direction',20).lower()
             direction={'cr':'credit','dr':'debit','deposit':'credit','withdrawal':'debit'}.get(direction,direction)
             value=row.get('amount','')
@@ -346,7 +346,7 @@ class Automation:
         day=self.day(day)
         with nullcontext() if in_transaction else transaction(self.db):
             report=self.daily(self.db,self.sid,day,in_write=True)
-        return dict(date=day,sales=report['sales'],payments=report['payments'],till=report['till'],fuels=report['fuels'],shifts=len(report['shifts']),generated_at=self.now())
+        return dict(date=day,sales=report['sales'],payments=report['payments'] | report['fleet_payments'],till=report['till'],fuels=report['fuels'],shifts=len({s['shift_slot'] for s in report['shifts']}),generated_at=self.now())
 
     def forecast_query(self):
         return ("""SELECT business_date,

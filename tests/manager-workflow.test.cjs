@@ -239,7 +239,7 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   assert.equal(await owner.getByLabel('Business date').inputValue(), shift.business_date);
   await owner.getByRole('button', {name:'Overview', exact:true}).click();
   await owner.getByRole('button', {name:'Open shift 1 report'}).waitFor();
-  assert.match(await owner.getByRole('region', {name:'Daily fuel sales'}).textContent(), /1,968\.00/);
+  assert.match(await owner.getByRole('region', {name:'Daily fuel sales'}).textContent(), /1,607\.49/);
   // Two signed-in managers handle separate nozzles and their own cash during the same shift.
   for (const [id, code] of [[1, 'M1-N1'], [2, 'M1-N2']]) {
     assert.equal((await ownerContext.request.post(origin + '/api/owner/settings', {data:{rename_nozzle:{id, code}}})).status(), 200);
@@ -538,8 +538,8 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   assert.equal(await pump.getByRole('row', {name:/M1-N1/}).count(), 0);
   await secondShiftPanel.getByText('Cash by till', {exact:true}).click();
   const table = secondShiftPanel.getByRole('region', {name:'Cash by till'}).getByRole('table');
-  await table.getByRole('row', {name:/Asha Patil.*-₹50\.00/}).waitFor();
-  await table.getByRole('row', {name:/Ravi Kumar.*-₹190\.00/}).waitFor();
+  await table.getByRole('row', {name:/Asha Patil.*Not independently checked/}).waitFor();
+  await table.getByRole('row', {name:/Ravi Kumar.*Not independently checked/}).waitFor();
   const shiftTwo = await (await ownerContext.request.get(origin + '/api/owner/shifts/2')).json();
   assert.equal(shiftTwo.shift_slot, 3);
   assert.deepEqual(shiftTwo.fleet_payments, {hp_pay:17000, dt_plus:3025});
@@ -565,8 +565,8 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   if (capture) await owner.screenshot({path:path.join(capture,'daily-report-expanded-320.png'),fullPage:true});
   await owner.setViewportSize({width:1280, height:900});
   if (capture) await owner.screenshot({path:path.join(capture,'daily-report-expanded-1280.png'),fullPage:true});
-  assert.ok(tillCsv.includes('"2","Asha Patil","100","545","50","595","545","-50"'));
-  assert.ok(tillCsv.includes('"2","Ravi Kumar","200","445","10","635","445","-190"'));
+  assert.ok(tillCsv.includes('"2","Asha Patil","100","545","50","","545",""'));
+  assert.ok(tillCsv.includes('"2","Ravi Kumar","200","445","10","","445",""'));
   await owner.getByRole('button', {name:'Open shift #2 report', exact:true}).click();
   await owner.getByRole('button', {name:'Correct report figures'}).click();
   await owner.getByLabel('Reason for correcting this report').fill('Recounted first till');
@@ -624,8 +624,11 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await openPersonalShift(second, 'High-flow pump', 'M2-N2 · HSD (Diesel)', '1', '800.5');
   await page.getByLabel('M1-N1 closing reading (L)').fill('125');
   assert.equal(await page.locator('#manager-opening-stock').count(),0);
-  await page.getByLabel('Testing petrol (L)').fill('1');
   const advance = page.locator('#manager-step-next');
+  await page.getByLabel('Testing petrol (L)').fill('6');
+  await advance.click();
+  await page.getByText('Testing fuel cannot exceed the meter litres.').waitFor();
+  await page.getByLabel('Testing petrol (L)').fill('1');
   await advance.click();
   await page.getByText('Step 2 of 3').waitFor();
   await page.getByLabel('UPI collected (₹)').fill('200');

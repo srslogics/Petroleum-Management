@@ -197,7 +197,8 @@ function tillBreakdown(id, rows) {
   const columns = [["cash_difference", "Difference"], ...tillMoneyFields.filter(([key]) => key !== "cash_difference")];
   return reportTable(id, [["Manager / shift"], ...columns.map(([, label]) => [label, true])],
     rows.map(till => [`${safe(till.manager)}${till.shift_id ? `<small>Shift #${till.shift_id}</small>` : ""}`,
-      ...columns.map(([key]) => key === "cash_difference" && till[key] ?
+      ...columns.map(([key]) => till.cash_from_count && ["cash_difference", "expected"].includes(key)
+        ? "Not independently checked" : key === "cash_difference" && till[key] ?
         `<span class="discrepancy">${money(till[key])}</span>` : money(till[key]))]));
 }
 

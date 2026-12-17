@@ -66,7 +66,7 @@ function dailyReconciliation(data) {
     <section class="ledger-section" aria-labelledby="day-cash-heading">
       <header class="section-head"><h2 id="day-cash-heading">Cash counted at close</h2></header>
       ${data.shifts.some(shift => shift.tills.some(drawer => drawer.cash_from_count))
-        ? "<p>Some tills use the closing count as recorded cash. Their difference reflects opening cash and expenses.</p>" : ""}
+        ? "<p>Tills that use the closing count as cash received have no independent cash check. Shortages and overages include only independently checked tills.</p>" : ""}
       ${reportValues([
         ["Opening cash", money(till.opening_cash ?? 0)],
         ["Recorded cash", money(payments.cash)],
@@ -172,6 +172,14 @@ window.addEventListener("afterprint", () => {
   printClosedDetails = [];
 });
 
+function scheduledGroups(shifts) {
+  return [...new Set(shifts.map(s => s.shift_slot))].sort().map(slot => {
+    const records = shifts.filter(s => s.shift_slot === slot);
+    const sum = key => records.reduce((total, row) => total + row[key], 0);
+    return {slot, records, sales:sum("sales"), litres:sum("litres"), testing:sum("testing_fuel")};
+  });
+}
+
 function showDailyReport(data) {
   rememberDailyDetails();
   if (dailyDetailsDate !== data.date) openDailyDetails.clear();
@@ -180,6 +188,7 @@ function showDailyReport(data) {
   const { payments, till, shifts } = data;
   const fleet = Object.entries(fleetMethods).filter(([method]) => data.fleet_payments?.[method]);
   const pending = shifts.filter(shift => !shift.reviewed_at).length;
+  const groups = scheduledGroups(shifts);
   const recordedStock = data.recorded_opening_stock?.amounts;
   shell(`<div class="report-client-print">
     <img src="${safe(brandLogo)}" width="70" height="62" alt=""><strong>${safe(clientName)}</strong>
@@ -194,27 +203,41 @@ function showDailyReport(data) {
     </div>
   </div>
   ${shifts.length ? "" : '<p class="ledger-empty">No shifts were submitted for this business date.</p>'}
+  ${data.pending.length ? `<p class="inline-warning">Awaiting owner reconciliation · ${data.pending.map(row =>
+    safe(row.manager) + " (#" + row.id + ")").join(", ")}. These records are excluded from totals.
+    <button type="button" id="day-pending" class="text-button">View operations</button></p>` : ""}
   <div class="ledger-sheet" id="daily-report-breakdown">
   <section class="ledger-section daily-total-heading"><h2>Daily totals</h2></section>
   <section class="ledger-section" aria-label="Daily opening stock">
-    <h2>Daily opening stock</h2>
-    ${recordedStock ? ledgerSummary(fuelNames.map(fuel => [managerFuelName(fuel), volume(recordedStock[fuel])]))
+    <h2 id="recorded-stock">Daily opening stock</h2>
+    ${recordedStock ? reportTable("recorded-stock", [["Fuel"], ["Recorded",true], ["Book",true], ["Recorded − book",true]],
+      fuelNames.map(fuel => {
+        const book = data.fuels[fuel].opening_stock;
+        const diff = recordedStock[fuel] - book;
+        return [managerFuelName(fuel), volume(recordedStock[fuel]), volume(book),
+          `<span class="${diff ? "discrepancy" : ""}">${volume(diff)}</span>`];
+      }))
       : '<p class="quiet">Opening stock has not been entered.</p>'}
   </section>
   ${shifts.length ? dailyFuelSales(data) : ""}
   ${ledgerSummary([
     ["Payments received", money(data.receipts)],
-    ["Net cash difference", `<span class="${till.cash_difference ? "discrepancy" : ""}">${money(till.cash_difference)}</span>`],
+    ["Payments plus credit minus sales", money(data.sales_difference)],
     ["Volume sold", volume(data.litres)],
     ["Testing fuel", `${volume(data.testing_fuel || 0)}<small>${fuelNames.map(fuel => fuel + " " + volume(data.fuels[fuel].testing_fuel || 0)).join(" · ")}</small>`],
-    ["Submitted shifts", `${shifts.length} <small>${pending} awaiting review</small>`],
+    ["Submitted shifts", `${groups.length} <small>${shifts.length} records · ${pending} awaiting review</small>`],
   ])}
   <section class="ledger-section">
     ${dailyDisclosure("day-reconciliation", "Daily payment and cash details", dailyReconciliation(data))}
   </section>
   <section class="ledger-section day-shifts">
     <header class="section-head"><h2>By shift</h2></header>
-    ${shifts.length ? shifts.map(dailyShiftDetails).join("") : '<p class="quiet">Shifts appear here after submission.</p>'}
+    ${shifts.length ? groups.map(group => {
+      const details = group.records.map(dailyShiftDetails).join("");
+      if (group.records.length === 1) return details;
+      return dailyDisclosure("slot-" + group.slot,
+        `<strong>${managerShiftLabel(group.slot)}</strong><span>${group.records.length} records · ${volume(group.litres)} sold</span><strong>${money(group.sales)}</strong>`, details);
+    }).join("") : '<p class="quiet">Shifts appear here after submission.</p>'}
   </section>
   <section class="ledger-section">
     <header class="section-head"><div><h2 id="day-stock-heading">Fuel stock movements</h2><p>Stock balances are calculated from submitted shifts. Physical variance is measured against book stock at the reading’s shift.</p></div></header>
@@ -237,11 +260,12 @@ function showDailyReport(data) {
     const detail = document.getElementById(id);
     if (detail) detail.open = true;
   }
+  if (data.pending.length) listen("day-pending", () => openBusiness("operations"));
   bindDateFilter("/daily-report", showDailyReport);
   listen("whatsapp-day", () => openWhatsAppComposer([
     `${session.station} (${session.station_code}) · Daily report · ${businessDay(data.date)}`,
     shifts.length ? [
-      `Submitted shifts: ${shifts.length} (${pending} awaiting review)`,
+      `Submitted shifts: ${groups.length} (${shifts.length} records, ${pending} awaiting review)`,
       `Actual fuel sales: ${money(data.sales)} · ${volume(data.litres)}`,
       ...fuelNames.map(fuel => `${fuel}: ${volume(data.fuels[fuel].litres)} sold · ${money(data.fuels[fuel].sales)}`),
       `Payments received: ${money(data.receipts)}`,
@@ -266,13 +290,13 @@ function reportStation() {
 }
 
 function dailyCsv(data) {
-  const m = value => value / 100;
+  const m = value => value === null ? "" : value / 100;
   const l = value => value / 1000;
   const fleet = Object.entries(fleetMethods).filter(([method]) => data.fleet_payments?.[method]);
   const rows = [
     ["Daily station report"], ["Company", clientName], ["Station", session.station], ["Station code", session.station_code],
     ["Business date (IST)", data.date], [],
-    ["Summary", "Value"], ["Submitted shifts", data.shifts.length],
+    ["Summary", "Value"], ["Submitted shifts", scheduledGroups(data.shifts).length], ["Submitted records", data.shifts.length],
     ["Awaiting review", data.shifts.filter(shift => !shift.reviewed_at).length],
     ["Litres sold", l(data.litres)], ["Actual sales (INR)", m(data.sales)],
     ["Testing fuel (L)", l(data.testing_fuel || 0)],
@@ -318,6 +342,11 @@ function dailyCsv(data) {
     ["Nozzle", "Fuel", "Opening (L)", "Closing (L)", "Meter litres (L)"],
     ...data.nozzles.map(nozzle => [nozzle.code, nozzle.fuel, l(nozzle.opening), l(nozzle.closing), l(nozzle.litres)]),
   ];
+  rows.push([], ["Scheduled shift", "Records", "Litres sold", "Testing (L)", "Actual sales (INR)"],
+    ...scheduledGroups(data.shifts).map(group => [managerShiftLabel(group.slot), group.records.length, l(group.litres), l(group.testing), m(group.sales)]));
+  const recorded = data.recorded_opening_stock?.amounts;
+  if (recorded) rows.push([], ["Fuel", "Recorded opening (L)", "Book opening (L)", "Recorded minus book (L)"],
+    ...fuelNames.map(fuel => [fuel, l(recorded[fuel]), l(data.fuels[fuel].opening_stock), l(recorded[fuel]-data.fuels[fuel].opening_stock)]));
   const meters = data.shifts.flatMap(shift => nozzlesByMachine(shift.nozzles).flatMap(({name, rows}) =>
     rows.map(nozzle => [shift.id, managerShiftLabel(shift.shift_slot), name || "Unassigned", nozzle.code, nozzle.fuel,
       l(nozzle.opening), l(nozzle.closing), l(nozzle.litres)])));

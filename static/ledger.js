@@ -8,7 +8,7 @@ const ledgerDescription = {
   parties: 'Open a person or business to see their transactions and balances.',
   collect: 'Record fuel credit, other amounts owed and payments received.',
   pay: 'Manage bills and staff pay, and record payments already made.',
-  banking: 'Confirm cash deposits and UPI or card receipts from the bank.',
+  banking: 'Confirm cash deposits and UPI, card, HP Pay or DT Plus receipts from the bank.',
   books: 'Review the journal and trial balance for the station.',
 };
 

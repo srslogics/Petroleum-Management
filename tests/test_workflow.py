@@ -620,6 +620,8 @@ class WorkflowTest(unittest.TestCase):
             "draft_version": meters["version"], "till_revision": meters["till_revision"]})
         self.assertEqual((report["opening_cash"], report["counted"], report["expenses"]), (2500, 0, 1200))
         self.assertEqual(len(report["entries"]["expenses"]), 1)
+        self.assertIsNone(report["cash_difference"])
+        self.assertIsNone(self.expect(200, "/api/owner/daily-report")["till"]["expected"])
         self.assertEqual(report["collections"]["upi"], 45000)
         self.assertEqual(self.expect(200, "/api/owner/daily-report")["litres"], 4000)
 
@@ -644,7 +646,7 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(other.request(first_path + "/draft")[0], 404)
         self.expect(409, root, {"independent": True, "nozzle_ids": [1], "opening_cash": 25})
         self.expect(200, first_path + "/draft", {"version": 0, "data": {
-            "values": {"closing_1": "105", "testing_1": "1.125", "testing_Diesel": "0.25", "upi": "20"}, "entries": {},
+            "values": {"closing_1": "105", "testing_1": "1.125", "testing_Diesel": "0", "upi": "20"}, "entries": {},
         }})
         till = self.expect(200, first_path + "/tills")
         self.expect(200, first_path + "/tills", {"action": "close", "version": till["mine"]["version"],
@@ -667,6 +669,9 @@ class WorkflowTest(unittest.TestCase):
         pending = self.expect(200, "/api/owner/business/operations")["pending_shifts"]
         self.assertEqual([shift["id"] for shift in pending], [first["id"], second["id"], following["id"]])
         self.assertTrue(pending[0]["till_status"][0]["finished"])
+        active = self.expect(200, "/api/owner/dashboard")["business"]["active_shifts"]
+        self.assertEqual([item["handed_over"] for item in active], [True, False, False])
+        self.assertEqual([item["id"] for item in self.expect(200, "/api/owner/daily-report")["pending"]], [first["id"]])
         self.expect(200, "/api/owner/shift-credit", {"action": "record", "shift_id": first["id"],
                     "party": "Credit customer", "reference": "FIRST-SHIFT", "amount": 15})
         meters = self.expect(200, owner_path + "/meters")
@@ -677,10 +682,10 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(report["nozzles"][0]["closing"], 105000)
         self.assertEqual(report["nozzles"][0]["testing_fuel"], 1125)
         daily = self.expect(200, "/api/owner/daily-report")
-        self.assertEqual(daily["testing_fuel"], 1375)
+        self.assertEqual(daily["testing_fuel"], 1125)
         self.assertEqual(daily["fuels"]["Petrol"]["testing_fuel"], 1125)
-        self.assertEqual(daily["fuels"]["Diesel"]["testing_fuel"], 250)
-        self.assertEqual(daily["shifts"][0]["fuels"]["Diesel"]["testing_fuel"], 250)
+        self.assertEqual(daily["fuels"]["Diesel"]["testing_fuel"], 0)
+        self.assertEqual(daily["shifts"][0]["fuels"]["Diesel"]["testing_fuel"], 0)
         self.assertEqual(report["collections"]["upi"], 2000)
         self.assertEqual(report["collections"]["credit"], 1500)
         self.assertEqual(self.expect(200, root + "?mode=personal")["active"]["id"], following["id"])
@@ -905,8 +910,12 @@ class WorkflowTest(unittest.TestCase):
         })
         self.expect(200, "/api/owner/settings", {"rates": {"Petrol": "110", "Diesel": "100"}})
         second = self.expect(200, "/api/manager/shift", {})
+        self.expect(400, f"/api/manager/shifts/{second['id']}/submit", {
+            "closings": {"1": 120, "2": 220}, "testing_fuel": {"Diesel": "11"},
+            "collections": {"cash": 0}, "counted": 0,
+        })
         self.expect(200, f"/api/manager/shifts/{second['id']}/submit", {
-            "closings": {"1": 120, "2": 220}, "testing_fuel": {"Petrol": "2.125", "Diesel": "11"},
+            "closings": {"1": 120, "2": 220}, "testing_fuel": {"Petrol": "2.125", "Diesel": "10"},
             "collections": {"cash": 0}, "counted": 0,
         })
         report = self.expect(200, "/api/owner/daily-report")
@@ -920,6 +929,53 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual((first_detail["sales"], first_detail["collection_difference"]), (171199, 28801))
         self.assertEqual((second_detail["sales"], second_detail["collection_difference"]), (86625, -86625))
         self.assertEqual(second_detail["fuels"]["Diesel"]["litres"], 0)
+        dashboard = self.expect(200, "/api/owner/dashboard")
+        self.assertEqual(dashboard["rates"]["Petrol"], [11000, 10450])
+        self.assertEqual(sum(f["sales"] for f in dashboard["daily"].values()), report["sales"])
+
+    def test_excess_testing_requires_correction_before_reconciling(self):
+        self.login()
+        self.expect(200, "/api/manager/shift", {"openings":{"1":100,"2":200}, "opening_cash":0})
+        path = "/api/manager/shifts/1"
+        self.expect(200, path + "/draft", {"version":0, "data":{
+            "values":{"closing_1":"103", "closing_2":"200", "testing_Petrol":"4"}, "entries":{}}})
+        till = self.expect(200, path + "/tills")["mine"]
+        self.expect(200, path + "/tills", {"version":till["version"], "action":"close",
+                    "opening_cash":0, "cash_from_count":True, "counted":0})
+        owner = "/api/owner/shifts/1"
+        meters = self.expect(200, owner + "/meters")
+        body = {"draft_version":meters["version"], "till_revision":meters["till_revision"]}
+        self.expect(400, owner + "/close-from-draft", body)
+        self.expect(400, owner + "/close-from-draft", body | {"testing_corrections":{"Diesel":"0"}})
+        result = self.expect(200, owner + "/close-from-draft", body | {"testing_corrections":{"Petrol":"1"}})
+        self.assertEqual(result["fuels"]["Petrol"]["original_testing_fuel"], 4000)
+        self.assertEqual(result["fuels"]["Petrol"]["sold_litres"], 2000)
+
+    def test_owner_totals_agree_after_testing_and_fleet_payments(self):
+        self.login()
+        self.expect(200, "/api/owner/settings", {"rates": {"Petrol": 100, "Diesel": 90}})
+        for i in (1, 2):
+            self.expect(200, "/api/manager/shift", {"openings": {"1": 100, "2": 200}} if i == 1 else {})
+            self.expect(200, f"/api/manager/shifts/{i}/submit", {
+                "closings": {"1": 100 + i*10, "2": 200 + i*10}, "counted": 0,
+                "testing_fuel": {"Petrol": 2-i, "Diesel": 2-i},
+                "collections": {"upi": 1710 if i == 1 else 1500},
+                "fleet_payments": {} if i == 1 else {"hp_pay": 200, "dt_plus": 200}})
+        daily = self.expect(200, "/api/owner/daily-report")
+        self.assertEqual((daily["sales"], daily["litres"], daily["sales_difference"]), (361000, 38000, 0))
+        dashboard = self.expect(200, "/api/owner/dashboard")
+        self.assertEqual(sum(s["sales"] for s in dashboard["shifts"]), 361000)
+        issues = self.expect(200, "/api/owner/business/exceptions")["exceptions"]
+        self.assertFalse(any(i["kind"] == "Collection difference" for i in issues))
+        auto = self.expect(200, "/api/owner/automation/summary?date=2026-11-22")
+        self.assertEqual(sum(auto["payments"].values()), 361000)
+        bank = self.expect(200, "/api/owner/business/banking")
+        self.assertEqual(sum(s["remaining"] for s in bank["settlements"]), 361000)
+        self.expect(200, "/api/owner/bank-records", {"source":"shift:2", "method":"hp_pay",
+                    "amount":199, "fees":1, "bank_date":"2026-11-22", "reference":"HP settlement"})
+        ledger = self.expect(200, "/api/owner/business/ledger")["financial"]
+        balances = {r["code"]:r["debit"]-r["credit"] for r in ledger["trial"]}
+        self.assertEqual([balances[c] for c in ("4000", "9000", "1040", "1050")], [-361000, 0, 0, 20000])
 
     def test_original_email_accounts_survive_schema_update(self):
         with closing(open_db(self.database)) as db:
