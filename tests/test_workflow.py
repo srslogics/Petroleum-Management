@@ -593,6 +593,61 @@ class WorkflowTest(unittest.TestCase):
             self.expect(409, path + "/cancel", {"reason": "Opened twice", "draft_version": version + 1})
         self.assertEqual(self.expect(200, "/api/manager/shift?mode=personal")["active"]["id"], shift["id"])
 
+    @patch("whatsapp.urlopen")
+    def test_scheduled_whatsapp(self, provider):
+        import whatsapp
+        from app import business_state, daily_owner_report
+        provider.return_value.__enter__.return_value.read.return_value = b'{"messages":[{"id":"ok"}]}'
+        self.login()
+        shift = self.expect(200, "/api/manager/shift", {"independent": True, "nozzle_ids": [1],
+                            "openings": {"1": 100}, "opening_cash": 25})
+        root = f"/api/manager/shifts/{shift['id']}"
+        till = self.expect(200, root + "/tills")["mine"]
+        self.expect(200, root + "/draft", {"version": 0, "data": {
+            "values": {"closing_1": "105", "counted": "0", "upi": "450"}, "entries": {}}})
+        self.expect(200, root + "/finish-work", {"action": "finish", "draft_version": 1, "till_version": till["version"]})
+        env = dict(WHATSAPP_STATION_ID="1", WHATSAPP_TOKEN="test", WHATSAPP_GRAPH_VERSION="v23.0",
+                   WHATSAPP_LANGUAGE="en", WHATSAPP_PHONE_ID="123", WHATSAPP_OWNER_PHONE="+919000000001",
+                   WHATSAPP_HANDOFF_TEMPLATE="handoff", WHATSAPP_DAILY_TEMPLATE="daily",
+                   WHATSAPP_OVERDUE_TEMPLATE="overdue", WHATSAPP_CUSTOMERS='{"Fleet":"+919000000002"}')
+        with closing(open_db(self.database)) as db:
+            db.isolation_level = None
+            def run():
+                whatsapp.dispatch(db, 1, env, self.now(), daily_owner_report, business_state)
+            run()
+            provider.assert_not_called()
+            env["WHATSAPP_ENABLED"] = "1"
+            run()
+            run()
+            provider.assert_called_once()
+            self.assertEqual(json.loads(provider.call_args.args[0].data)["template"]["name"], "handoff")
+            db.execute("INSERT INTO station_contacts(station_id,name,name_key,phone) VALUES(1,'Fleet','fleet','+919000000003')")
+            def state(*args):
+                return {"customers": [dict(customer_key="fleet", name="Fleet", balance=12000,
+                                           due_date="2026-11-20", overdue=True)]}
+            whatsapp.dispatch(db, 1, env, self.now(), daily_owner_report, state)
+            provider.assert_called_once()
+            db.execute("UPDATE station_contacts SET phone='+919000000002' WHERE name_key='fleet'")
+            provider.side_effect = TimeoutError()
+            for _ in range(2):
+                whatsapp.dispatch(db, 1, env, self.now(), daily_owner_report, state)
+            self.assertEqual(provider.call_count, 2)
+            self.assertEqual(json.loads(provider.call_args.args[0].data)["to"], "919000000002")
+            provider.side_effect = None
+            self.now.return_value = "2026-11-23T10:00:00+05:30"
+            run()
+            self.assertEqual(provider.call_count, 2)  # Await station reconciliation.
+            owner = root.replace("/manager/", "/owner/")
+            meters = self.expect(200, owner + "/meters")
+            result = self.expect(200, owner + "/close-from-draft", {
+                "draft_version": meters["version"], "till_revision": meters["till_revision"]})
+            run()
+            run()
+            self.assertEqual(provider.call_count, 3)
+            template = json.loads(provider.call_args.args[0].data)["template"]
+            self.assertEqual([p["text"] for p in template["components"][0]["parameters"]][-3:],
+                             [f"₹{result['sales']/100:.2f}", "5.000 L", "0.000 L"])
+
     def test_personal_shift_submits_till_and_readings_together(self):
         self.login()
         shift = self.expect(200, "/api/manager/shift", {"independent": True, "nozzle_ids": [1],

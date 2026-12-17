@@ -210,7 +210,7 @@ The additive schema is initialized automatically for SQLite and Turso. Payroll a
 
 ## Station automation
 
-Owners have an **Automation** workspace with Imports, Recurring drafts, Alerts, Reports and Connections. Managers have **Import figures** and **Read receipt / challan** inside the shift entry screen. No automation transfers money or sends messages to another person.
+Owners have an **Automation** workspace with Imports, Recurring drafts, Alerts, Reports and Connections. Managers have **Import figures** and **Read receipt / challan** inside the shift entry screen. No automation transfers money. Automatic WhatsApp delivery is disabled by default.
 
 ### Imports and matching
 
@@ -230,7 +230,7 @@ Prepared drafts require approval or dismissal. Approval reuses all normal ledger
 
 `gunicorn.conf.py` starts one lightweight preparation loop per Gunicorn worker after application initialization; the existing one-worker deployment checks every five minutes without adding another hosting service. Runs use independent DB connections and idempotent keys, so retries/restarts or overlapping workers do not duplicate drafts. Set `AUTOMATION_BACKGROUND=0` to disable this loop. Opening Automation also catches up due records when the station has no recent run. `python3 automation_runner.py --db /path/to/local.sqlite3` runs once; `--watch --interval 300` runs a standalone worker. Hosted runs use the existing Turso environment settings. Nothing can run while its hosting service is stopped.
 
-Daily summaries are calculated from stored shifts and can be downloaded as CSV. Scheduled runs retain yesterday's summary, refreshed on subsequent runs. Stock forecasts use up to fourteen calendar days of submitted sales, including intervening days with no recorded sales, and require three distinct sales dates. A three-day forecast to the low-level threshold raises a reorder alert. Suggested top-ups require configured tank capacity; they never place an order and are estimates from book stock, not sensor readings. Alerts include existing shift/stock/customer issues and upcoming or overdue bills/salaries. Owners can open WhatsApp from the app header, contact managers via Team, and share prepared customer reminders or daily report summaries. The owner reviews the recipient and sends the message in WhatsApp. Optional desktop notifications require a user click/browser permission; they are not push delivery while the app is closed.
+Daily summaries are calculated from stored shifts and can be downloaded as CSV. Scheduled runs retain yesterday's summary, refreshed on subsequent runs. Stock forecasts use up to fourteen calendar days of submitted sales, including intervening days with no recorded sales, and require three distinct sales dates. A three-day forecast to the low-level threshold raises a reorder alert. Suggested top-ups require configured tank capacity; they never place an order and are estimates from book stock, not sensor readings. Alerts include existing shift/stock/customer issues and upcoming or overdue bills/salaries. Owners can share prepared customer reminders, supplier bill summaries and daily reports via WhatsApp. For a PDF, open a bill or a non-staff account statement and choose Share PDF if supported, or download and attach the file manually. The owner reviews the recipient and sends the message in WhatsApp. Optional desktop notifications require a user click/browser permission; they are not push delivery while the app is closed.
 
 ### Documents and live connections
 
@@ -242,7 +242,7 @@ A deployment with `OPENAI_API_KEY` uses the existing OpenAI reader for uploaded 
 
 The pump controller, UPI/card provider and bank are currently unknown, so no provider-specific adapter or payout connection is claimed. Owners can create a feed endpoint for meters, payments or bank evidence. A random bearer token is shown once and stored only as a hash. The endpoint accepts `POST /api/feeds/<id>` with `Authorization: Bearer <token>` and JSON `{"rows":[...]}` using the canonical field names above and ISO dates. A compatible on-site gateway/provider adapter must send the data. Feed scope is fixed to its station/type; incoming data is staged, not posted, and repeated references are idempotent. Disable a feed to revoke its token; create a new one to rotate credentials. HTTPS is required on hosted deployments. Tokens must never be committed, placed in CSVs, or shared as URLs.
 
-Live hardware and payment sync need device and provider details and credentials. Automated email and WhatsApp delivery, statutory payroll calculations and actual bank payouts require separate integrations. The product UI distinguishes these setup dependencies from working CSV, text extraction and draft automation.
+Live hardware and payment sync need device and provider details and credentials. Automated email delivery, statutory payroll calculations and actual bank payouts require separate integrations. The product UI distinguishes these setup dependencies from working CSV, text extraction and draft automation.
 
 ## Account security
 
@@ -257,3 +257,18 @@ Feed credentials must be kept private and can be revoked in Connections. The app
 In either app, open **Account security**, enter your current password, and choose **Set up authenticator**. Scan the QR code in Google Authenticator, or choose **Use a setup key** to add a time-based account manually. Enter the six-digit code. Save the eight recovery codes when shown and sign in again with a fresh code. Each recovery code works once with your password and signs out existing sessions. Verification is opt-in so existing accounts can enroll without being locked out. Enabling or disabling it signs out all sessions for that account. Turning it off requires the current password and a fresh authenticator or unused recovery code. A manager password reset preserves their authenticator enrollment.
 
 Set the persistent `MFA_ENCRYPTION_KEY` environment variable to a base64-encoded, random 32-byte value. Render's Blueprint requests a generated value. For an existing service managed outside the Blueprint, configure the value in its Environment settings. Keep that key in your password vault or secrets backup. Losing or replacing it makes enrolled accounts unable to verify codes. Store a different key for each environment and do not put it in Git. Local development can generate a suitable value with `python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'`. With no key, enrollment is unavailable and existing MFA accounts fail closed. Authenticator setup and recovery codes are delivered over HTTPS on hosted deployments and are not cached.
+
+
+### Optional WhatsApp Business delivery
+
+Set server secrets only on the intended station's worker. Keep delivery disabled during testing. Set `WHATSAPP_STATION_ID` to the numeric station ID, `WHATSAPP_TOKEN` to the Meta access token, `WHATSAPP_PHONE_ID` to the sending phone number ID, `WHATSAPP_GRAPH_VERSION` to the supported Graph version (vN.0), and `WHATSAPP_LANGUAGE` to the approved template locale. Configure only the approved body-only templates you need. Parameters are positional in the order shown.
+
+| Template variable | Parameters in order | Schedule in India |
+| --- | --- | --- |
+| WHATSAPP_HANDOFF_TEMPLATE | Station, business date, shift number, manager | Once per manager and shift, within 30 minutes of handoff |
+| WHATSAPP_DAILY_TEMPLATE | Station, business date, sales in rupees, net petrol litres, net diesel litres | Previous business day from 8 am, once all active shifts for that date have been submitted and there is a report |
+| WHATSAPP_OVERDUE_TEMPLATE | Customer, station, outstanding rupees, due date | Once per customer and overdue date, 9 am to before 6 pm |
+
+Set `WHATSAPP_OWNER_PHONE` to the consenting owner's international number including + for the first two templates. For overdue reminders, set `WHATSAPP_CUSTOMERS` to a JSON object mapping each consenting customer name to their international number including +. The station contact name and number must match. Remove withdrawn consents immediately and restart the worker.
+
+Enable with `WHATSAPP_ENABLED=1` only after checking consent, templates and recipients. Restart after configuration changes. The background runner checks every five minutes while awake. Use a continuously running worker for reliable scheduling. Missed windows are skipped. Manual app actions do not trigger automatic sends. Connections shows configured categories, without verifying provider credentials. Inspect `whatsapp_dispatches` for provider acceptance. Acceptance does not confirm delivery. Pending or unconfirmed attempts require manual verification and are never automatically retried to avoid duplicates.

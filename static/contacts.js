@@ -130,14 +130,12 @@ function showContacts(contacts) {
           <button id="edit-contact-${item.id}" class="money-source-link" type="button" aria-label="Edit contact ${safe(item.name)}">
             <strong>${safe(item.name)}</strong><small>${safe(item.phone || 'No number saved')}</small>
           </button>
-          ${item.phone ? `<button id="message-contact-${item.id}" class="secondary" type="button" aria-label="WhatsApp ${safe(item.name)}">WhatsApp</button>` : ''}
         </li>`).join('')}</ul><div id="contact-no-matches" hidden>${moneyEmpty('No matching contacts', 'Try another name or number.')}</div>`
         : moneyEmpty('No contacts saved yet', 'Save a name and WhatsApp number to use them again on bills and receivables.')}
     </section>`, 'contacts');
   listen('add-contact', () => openContactForm());
   for (const item of contacts) {
     listen('edit-contact-' + item.id, () => openContactForm(item));
-    if (item.phone) listen('message-contact-' + item.id, () => openWhatsAppComposer('', 'Message ' + item.name, item.name, item.phone));
   }
   if (contacts.length) listen('contact-search', event => {
     const query = contactKey(event.target.value);

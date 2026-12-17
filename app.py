@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, urlsplit
 from wsgiref.simple_server import WSGIServer, make_server
 from zoneinfo import ZoneInfo
 
+import whatsapp
 from automation import AUTOMATION_SCHEMA, Automation, accept_feed
 from security import Throttle, client_address
 from contacts import CONTACTS_SCHEMA, contact_query, contacts_route
@@ -234,7 +235,7 @@ CREATE TABLE IF NOT EXISTS reviews (
 """
 
 SCHEMA += OUTGOING_SCHEMA + DRAFT_SCHEMA + AUTOMATION_SCHEMA + MFA_SCHEMA + CONTACTS_SCHEMA + FINANCIAL_SCHEMA + ITEM_SCHEMA
-SCHEMA += TILL_SCHEMA + BILL_SCHEMA
+SCHEMA += TILL_SCHEMA + BILL_SCHEMA + whatsapp.SCHEMA
 
 INSTALL_APPS = {
     "owner": ("Tuljai Owner", "#10213c"),
@@ -256,6 +257,7 @@ STATIC_FILES = {
     "/fonts/inter-latin.woff2": "font/woff2", "/fonts/inter-latin-ext.woff2": "font/woff2",
     "/tuljai-logo.jpg": "image/jpeg",
     "/manager-entries.js": "text/javascript",
+    "/sharing.js": "text/javascript",
     "/owner-business.js": "text/javascript",
     "/pwa.js": "text/javascript", "/sw.js": "text/javascript", "/offline.html": "text/html",
     "/offline.css": "text/css", "/owner.webmanifest": "application/manifest+json",
@@ -1278,6 +1280,10 @@ def manager_finish_shift(db, user, shift_id, body):
         db.execute("""INSERT INTO manager_shift_finishes VALUES (?, ?, ?)
                       ON CONFLICT(shift_id, manager_id) DO UPDATE SET till_version = excluded.till_version""",
                    (shift_id, manager_id, till["version"]))
+        db.execute("""INSERT INTO handoff_times VALUES (?,?,?,?)
+                      ON CONFLICT(shift_id,manager_id) DO UPDATE SET
+                      finished_at=excluded.finished_at,till_version=excluded.till_version""",
+                   (shift_id, manager_id, till["version"], now()))
         versions = {"draft_version": saved["version"], "till_revision": till_revision(tills)}
     if independent or body.get("personal") is True:
         return {"closed": True}
@@ -2804,6 +2810,7 @@ def create_app(database=None, env=None):
     throttle = Throttle()
     mfa = MFA(mfa_cipher(env.get("MFA_ENCRYPTION_KEY")), fail)
     automation_env = {key: env[key] for key in ("OPENAI_API_KEY", "AUTOMATION_OCR_MODEL") if env.get(key)}
+    automation_env["whatsapp"] = {env.get("WHATSAPP_STATION_ID"): list(whatsapp.settings(env)[0])}
     assets = {}
     for key, filename in [(key, key.lstrip("/")) for key in STATIC_FILES] + [("index", "index.html")]:
         data = (ROOT / "static" / filename).read_bytes()

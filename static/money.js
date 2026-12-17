@@ -224,9 +224,15 @@ function openCustomerDueDate(customer) {
 }
 function openCustomerAccount(data,item) {
   moneyDialog(item.name,`<div class="money-account-balance"><span>Outstanding balance</span><strong>${money(item.balance)}</strong>${item.overdue ? moneyBadge('Overdue','warning') : ''}</div>
-    <div class="money-account-actions"><button id="money-account-payment" class="primary" type="button" ${item.balance>0 ? '' : 'disabled'}>Record payment</button><button id="money-account-export" class="secondary" type="button">Export statement</button>${item.balance > 0 ? '<button id="money-account-whatsapp" class="secondary" type="button">WhatsApp reminder</button>' : ""}<button id="money-account-due" class="text-button" type="button">Set due date</button></div>
+    <div class="money-account-actions"><button id="money-account-payment" class="primary" type="button" ${item.balance>0 ? '' : 'disabled'}>Record payment</button><button id="money-account-export" class="secondary" type="button">Export statement</button>${pdfButton('Statement')}${item.balance > 0 ? '<button id="money-account-whatsapp" class="secondary" type="button">WhatsApp reminder</button>' : ""}<button id="money-account-due" class="text-button" type="button">Set due date</button></div>
     <dl class="money-account-summary"><div><dt>Credit sales</dt><dd>${money(item.sales)}</dd></div><div><dt>Payments received</dt><dd>${money(item.repaid)}</dd></div><div><dt>Payment due</dt><dd>${safe(item.due_date || 'Not set')}</dd></div></dl>
     <h3>Account activity</h3><div class="table-scroll"><table class="money-table"><thead><tr><th>Date</th><th>Entry</th><th class="numeric">Amount</th></tr></thead><tbody>${item.transactions.map(row=>`<tr><td>${safe(row.date)}</td><td>${safe(row.type)}<small>${safe(row.reference)}${row.note ? ' · '+safe(row.note) : ''}</small></td><td class="numeric">${money(row.amount)}</td></tr>`).join('')}</tbody></table></div>`,true);
+  bindPdf(() => ({
+    title: 'Fuel credit statement', party: item.name, detail: 'Payment due ' + (item.due_date || '—'),
+    totals: [['Credit sales',item.sales],['Received',item.repaid],['Outstanding',item.balance]],
+    columns: ['Date','Entry','Reference','Amount'],
+    rows: item.transactions.map(r => [r.date,r.type,r.reference,money(r.amount)])
+  }));
   if (item.balance > 0) listen('money-account-whatsapp', () => openWhatsAppComposer(
     `Hello ${item.name}, this is a payment reminder from ${session.station}. Your outstanding balance is ${money(item.balance)}` +
     (item.due_date ? `, due ${businessDay(item.due_date)}` : "") + ". Please share the payment reference once paid.",

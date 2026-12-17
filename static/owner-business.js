@@ -281,7 +281,7 @@ function whatsappLink(label, message, digits = "") {
   return `<a class="secondary whatsapp-link" href="${safe(whatsappUrl(message, digits))}" target="_blank" rel="noopener noreferrer">${safe(label)}</a>`;
 }
 
-function openWhatsAppComposer(message = "", title = "Send with WhatsApp", party = "", savedPhone = "") {
+function openWhatsAppComposer(message, title = "Send with WhatsApp", party = "", savedPhone = "") {
   moneyDialog(title, `<form id="whatsapp-form" class="money-form">
     ${contactNameField("Find a saved contact (optional)", "contact", savedPhone ? party : "", {required: false, phoneField: "recipient"})}
     <label>WhatsApp number (optional)<input name="recipient" type="tel" maxlength="24" placeholder="+91 …" autocomplete="off" value="${safe(savedPhone)}" ${savedPhone ? 'data-from-contact="true"' : ''} aria-describedby="whatsapp-recipient-help"></label>
@@ -296,7 +296,7 @@ function openWhatsAppComposer(message = "", title = "Send with WhatsApp", party 
     if (phone && (!phone.startsWith("+") || !digits)) {
       throw new Error("Enter a mobile number starting with + and its country code.");
     }
-    if (!digits && !text) throw new Error("Enter a number or write a message.");
+    if (!text) throw new Error("Write a message.");
     window.open(whatsappUrl(text, digits), "_blank", "noopener,noreferrer");
   }, false);
   if (party && !savedPhone) ownerContacts().then(contacts => {
@@ -309,12 +309,10 @@ function openWhatsAppComposer(message = "", title = "Send with WhatsApp", party 
 }
 
 function managerControls(manager) {
-  const phone = whatsappNumber(manager.login_id);
   return `<details class="business-record">
     <summary><span><strong>${safe(manager.name)}</strong><small>${safe(manager.login_id)}</small></span>
       ${moneyBadge(manager.disabled ? 'Inactive' : 'Active', manager.disabled ? 'neutral' : 'positive')}</summary>
     <div class="record-body">
-      ${phone ? whatsappLink("WhatsApp " + manager.name, "", phone) : ""}
       <form id="edit-manager-${manager.id}" class="business-form"><h3>Manager details</h3>
         <div class="field-grid">
           <label>Name<input name="name" value="${safe(manager.name)}" required maxlength="80"></label>

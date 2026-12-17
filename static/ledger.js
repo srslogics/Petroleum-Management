@@ -285,7 +285,7 @@ function openPartyLedger(data, party) {
     </dl>
     <div class="money-account-actions">
       <button id="ledger-party-export" class="secondary" type="button">Export statement</button>
-      ${contact?.phone && current ? '<button id="ledger-whatsapp" class="secondary" type="button">WhatsApp</button>' : ''}
+      ${party.staff ? '' : pdfButton('Statement')}
       ${contact || !party.staff ? `<button id="ledger-contact" class="secondary" type="button">${contact ? 'Edit contact' : 'Save contact'}</button>` : ''}
       ${party.staff && current ? `<button id="ledger-staff-contact" class="secondary" type="button">${contact ? 'Edit staff profile' : 'Link staff to contact'}</button>` : ''}
       ${party.customer && current ? '<button id="ledger-fuel-credit" class="secondary" type="button">Fuel credit account</button>' : ''}
@@ -315,12 +315,12 @@ function openPartyLedger(data, party) {
   if (contact || !party.staff) listen('ledger-contact', () => openContactForm(contact, party.name, () => openBusiness('ledger')));
   if (party.staff && current) listen('ledger-staff-contact', () => outgoingStaffForm(party.staff));
   if (party.customer && current) listen('ledger-fuel-credit', () => openCustomerAccount(data, party.customer));
-  if (contact?.phone && current) listen('ledger-whatsapp', () => {
-    const message = party.incoming > 0
-      ? `Hello ${party.name}, this is a reminder from ${session.station}. Your outstanding balance is ${money(party.incoming)}. Please share the payment reference once paid.`
-      : '';
-    openWhatsAppComposer(message, 'Message ' + contact.name, contact.name, contact.phone);
-  });
+  if (!party.staff) bindPdf(() => ({
+    title: 'Account statement', party: party.name, detail: 'As of ' + data.financial.as_of,
+    totals: [['To collect', party.incoming], ['To pay', party.outgoing]],
+    columns: ['Date','Entry','Reference','To collect ±','To pay ±'],
+    rows: party.entries.slice().reverse().map(r => [r.date,r.type,r.reference,money(r.changes.incoming || 0),money(r.changes.outgoing || 0)])
+  }));
   if (!current) return;
   if (contact || !party.staff) {
     listen('party-add-receivable', () => openMarketForm(data, party.name));

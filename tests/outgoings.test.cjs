@@ -51,6 +51,15 @@ test('Payroll and Payables support staff, advances, salaries, bills, partial pay
   await page.getByLabel('Search names or references').fill('Fuel');assert.equal(await page.locator('[data-out-row]:visible').count(),1);await page.getByLabel('Search names or references').fill('missing');await page.getByRole('heading',{name:'No matching records'}).waitFor();await page.getByLabel('Search names or references').fill('');
   let bill=page.getByRole('row').filter({has:page.getByRole('button',{name:'Fuel Supplier',exact:true})});await bill.getByRole('button',{name:'Pay / details',exact:true}).click();await dialog.getByRole('button',{name:'Record payment',exact:true}).click();await dialog.getByLabel('Amount paid (₹)').fill('3000');await dialog.getByLabel('Unique payment reference').fill('BILL-PAY-1');await save('Record payment');assert.match(await bill.locator('td').nth(3).textContent(),/7,000.00/);
 
+  await page.evaluate(() => {
+    navigator.canShare = ({files}) => files[0].type === 'application/pdf';
+    navigator.share = async ({files}) => { window.sharedFile = files[0].name; };
+  });
+  await bill.getByRole('button',{name:'Pay / details',exact:true}).click();
+  await dialog.getByRole('button',{name:'Bill PDF'}).click();
+  await dialog.getByRole('button',{name:'Share PDF'}).click();
+  assert.equal(await page.evaluate(() => window.sharedFile),'Supplier bill summary.pdf');
+  await close();
   // Route the WhatsApp handoff to a local mock, so the test sends no bill to anyone.
   await context.route('https://wa.me/**', route => route.fulfill({body:'WhatsApp test page'}));
   const share = page.getByRole('dialog',{name:'Share bill on WhatsApp'});
@@ -72,13 +81,18 @@ test('Payroll and Payables support staff, advances, salaries, bills, partial pay
   }
   assert.ok(!draft.includes('BILL-PAY-1'));
   assert.equal(await receiver.inputValue(),'');
+  await message.fill(' ');
+  await share.getByRole('button',{name:'Open WhatsApp'}).click();
+  await share.getByText('Write a message.').waitFor();
+  await message.fill(draft);
   const choosingContact = await openWhatsApp();
   assert.equal(choosingContact.origin + choosingContact.pathname,'https://wa.me/');
   assert.equal(choosingContact.searchParams.get('text'),draft);
   await close();
 
   await page.setViewportSize({width:320,height:780});
-  await bill.getByRole('button',{name:'Share bill INV-1 for Fuel Supplier on WhatsApp',exact:true}).click();
+  await bill.getByRole('button',{name:'Fuel Supplier',exact:true}).click();
+  await dialog.getByRole('button',{name:'Share on WhatsApp'}).click();
   assert.equal(await message.inputValue(),draft);
   assert.ok(await share.evaluate(element=>element.getBoundingClientRect().width <= innerWidth));
   await receiver.fill('+91 90000-00000');
