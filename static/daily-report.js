@@ -194,7 +194,7 @@ function showDailyReport(data) {
     <img src="${safe(brandLogo)}" width="70" height="62" alt=""><strong>${safe(clientName)}</strong>
   </div><div class="dashboard-heading">
     ${heading(businessDay(data.date), "Daily report", reportStation())}
-    <div class="report-controls"><label class="date-control">Business date<input id="date" type="date" value="${safe(data.date)}"></label>
+    <div class="report-controls">${dayPicker(data.date)}
       <button id="date-today" class="secondary" type="button">Today</button>
       <button id="refresh-day" class="secondary" type="button">Refresh report</button>
       <button id="whatsapp-day" class="secondary" type="button">Share via WhatsApp</button>

@@ -21,6 +21,9 @@ Language|भाषा|भाषा
 Station Manager App|स्टेशन मैनेजर ऐप|स्टेशन मॅनेजर ॲप
 Daily operations|रोज़ का काम|रोजचे काम
 Station operations|स्टेशन का काम|स्टेशनचे काम
+History|इतिहास|इतिहास
+Requests|अनुरोध|विनंत्या
+Security|सुरक्षा|सुरक्षा
 My shift|मेरी शिफ्ट|माझी शिफ्ट
 Owner requests|मालिक के सवाल|मालकाचे प्रश्न
 Past shifts|पुरानी शिफ्टें|मागील शिफ्ट
@@ -62,6 +65,8 @@ Daily opening stock saved.|दिन का शुरुआत का स्ट�
 Someone changed the opening stock. Reopen it to see the latest numbers.|स्टॉक बदल गया है। नए नंबर देखने के लिए इसे फिर खोलें।|साठा बदलला आहे. नवीन नंबर पाहण्यासाठी तो पुन्हा उघडा.
 You can enter opening stock for today or for your open shift.|आज का या अपनी चालू शिफ्ट का शुरुआती स्टॉक भर सकते हैं।|आजचा किंवा तुमच्या चालू शिफ्टचा सुरुवातीचा साठा भरू शकता.
 Pick the date of the shift you want to edit.|जिस शिफ्ट की जानकारी बदलनी है उसकी तारीख चुनें।|ज्या शिफ्टची माहिती बदलायची आहे ती तारीख निवडा.
+Previous day|पिछला दिन|मागील दिवस
+Next day|अगला दिन|पुढील दिवस
 Shift date|शिफ्ट की तारीख|शिफ्टची तारीख
 Show shifts|शिफ्ट देखें|शिफ्ट पाहा
 Edit entries|जानकारी बदलें|माहिती बदला

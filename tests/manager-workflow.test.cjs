@@ -126,7 +126,11 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   assert.equal(await page.locator('#close-shift').getAttribute('data-step'), 'expenses');
   assert.equal(await page.getByLabel('P-01 closing reading (L)').inputValue(),'110');assert.equal(await page.getByLabel('Expense description',{exact:true}).inputValue(),'Cleaning');await managerPage(page, 'notes');assert.equal(await page.getByLabel('Shift note (optional)',{exact:true}).inputValue(),'Check hose');
   // Offline edits survive a same-tab refresh/navigation, and reconnect saves them.
-  await interceptPost(page, '/api/manager/shifts/1/draft');await page.getByLabel('Shift note (optional)',{exact:true}).fill('Offline note');await managerTool(page, 'Save now');await page.locator('#manager-save-status').getByText(/Saved only on this screen/).waitFor();await restoreFetch(page);await managerTool(page, 'Save now');await page.locator('#manager-save-status').getByText(/^Saved /).waitFor();
+  await interceptPost(page, '/api/manager/shifts/1/draft');await page.getByLabel('Shift note (optional)',{exact:true}).fill('Offline note');await managerTool(page, 'Save now');await page.locator('#manager-save-status').getByText(/Saved only on this screen/).waitFor();
+  await page.getByRole('button',{name:'Past shifts',exact:true}).click();
+  await page.locator('#past-shifts:not([aria-busy])').waitFor();
+  assert.equal(await page.getByLabel('Shift note (optional)',{exact:true}).inputValue(),'Offline note');
+  await restoreFetch(page);await managerTool(page, 'Save now');await page.locator('#manager-save-status').getByText(/^Saved /).waitFor();
   await interceptPost(page, '/api/manager/shifts/1/draft');await page.getByLabel('Shift note (optional)',{exact:true}).fill('Local unsaved note');await managerTool(page, 'Save now');await page.locator('#manager-save-status').getByText(/Saved only on this screen/).waitFor();await page.reload();await resumeShift(page);await managerPage(page, 'notes');assert.equal(await page.getByLabel('Shift note (optional)',{exact:true}).inputValue(),'Local unsaved note');await restoreFetch(page);await managerTool(page, 'Save now');await page.locator('#manager-save-status').getByText(/^Saved /).waitFor();
   // A second editor is detected before stale data is submitted.
   const other=await context.newPage();other.on('dialog',d=>d.accept());await other.goto(origin+'/manager');await resumeShift(other);
@@ -603,7 +607,9 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
     await tab.getByRole('button', {name:'Choose nozzles', exact:true}).click();
     await tab.locator('[data-setup-step="2"]').getByText(machine, {exact:true}).click();
     await tab.getByRole('checkbox', {name:nozzle, exact:true}).check();
+    assert.equal(await tab.locator('.setup-selection').textContent(),'1 selected');
     await tab.getByRole('button', {name:'Enter opening readings', exact:true}).click();
+    assert.equal(await tab.locator('.step-meter progress').getAttribute('value'),'3');
     const reading = tab.getByRole('spinbutton', {name:'Opening reading (L)', exact:true});
     assert.equal(await reading.inputValue(), '');
     await tab.getByText('Previous closing reading', {exact:true}).locator('..').filter({visible: true}).waitFor();

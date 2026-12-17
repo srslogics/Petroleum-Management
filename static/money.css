@@ -237,9 +237,12 @@
 }
 
 .ledger-tools { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 18px; margin: 0 0 14px; }
-.ledger-tools > details { max-width: 100%; }
-.ledger-tools > details > summary, .ledger-party-actions > summary { color: var(--accent); cursor: pointer; padding: 10px 0; }
-.ledger-tool-links { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0 8px; }
+.ledger-party-actions > summary { color: var(--accent); cursor: pointer; padding: 10px 0; }
+.ledger-tool-links { flex: 1 1 26rem; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 6px; max-width: 42rem; }
+.ledger-tool-links button[aria-current] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-hover); }
+@media (max-width: 460px) {
+  .ledger-tool-links { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
 .ledger-tool-links > button { min-height: 44px; }
 .ledger-party-actions { margin-bottom: 16px; }
 .ledger-party-actions > .money-account-actions { margin-bottom: 10px; }

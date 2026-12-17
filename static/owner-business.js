@@ -464,7 +464,7 @@ async function openManagerPastShifts(day = ownerToday(), notice = "") {
   shell(`${heading('', 'Past shifts', 'Pick the date of the shift you want to edit.')}
     <section class="card card-flow manager-shift-setup">
       <form id="past-shift-date" class="business-form">
-        <label>Shift date<input type="date" name="date" value="${safe(day)}" max="${ownerToday()}" required></label>
+        ${dayPicker(day, true)}
         ${errorbox}<button class="primary">Show shifts</button>
       </form>
       ${shifts.length ? `<div class="record-list">${shifts.map(shift => `<div class="business-record record-body">
@@ -474,6 +474,7 @@ async function openManagerPastShifts(day = ownerToday(), notice = "") {
       </div>`).join('')}</div>` : '<p>No finished shifts for this date.</p>'}
     </section>`, 'past-shifts');
   if (notice) showBusinessNotice(notice);
+  bindDayPicker(() => document.getElementById('past-shift-date').requestSubmit());
   bindForm('past-shift-date', form => openManagerPastShifts(form.elements.date.value));
   for (const shift of shifts) listen('edit-past-' + shift.id, () => openManagerPastEntry(shift.id, day));
 }

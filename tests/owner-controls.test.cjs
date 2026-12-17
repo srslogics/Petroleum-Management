@@ -50,9 +50,7 @@ test('owner controls work through desktop and mobile screens', async t => {
   };
   const openMoneyTool = async name => {
     const tools = page.getByRole('navigation', {name:'Money tools'});
-    if (!await tools.locator('details').evaluate(element => element.open)) {
-      await tools.getByText('Money tools', {exact:true}).click();
-    }
+    assert.equal(await tools.getByRole('button',{name,exact:true}).isVisible(),true);
     await tools.getByRole('button', {name, exact:true}).click();
     await page.getByRole('heading', {name, exact:true, level:1}).waitFor();
   };
@@ -192,6 +190,14 @@ test('owner controls work through desktop and mobile screens', async t => {
   await page.setViewportSize({width:1440,height:1000});
   await page.getByRole('button',{name:'Overview',exact:true}).click();
 
+  const businessDate = page.getByLabel('Business date');
+  const originalDay = await businessDate.inputValue();
+  const previous = new Date(originalDay);
+  previous.setUTCDate(previous.getUTCDate() - 1);
+  await page.getByRole('button',{name:'Previous day',exact:true}).click();
+  await page.locator('#date[value="'+previous.toISOString().slice(0,10)+'"]').waitFor();
+  await page.getByRole('button',{name:'Next day',exact:true}).click();
+  await page.locator('#date[value="'+originalDay+'"]').waitFor();
   assert.equal(await page.locator('#whatsapp-compose').count(),0);
   await page.getByRole('region',{name:'Quick actions'}).getByRole('button',{name:'Add bill'}).click();
   const quickBill = page.getByRole('dialog',{name:'Add bill',exact:true});

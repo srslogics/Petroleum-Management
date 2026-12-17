@@ -198,8 +198,9 @@ const ownerNavigation = [
 ];
 
 function workspaceNavigation(view) {
+  const compact = role === "manager" ? {"past-shifts":"History", requests:"Requests", security:"Security"} : {};
   const links = items => items.map(([id, label]) =>
-    `<button class="nav-button" id="${id}" type="button" ${view === id ? 'aria-current="page"' : ""}>${navigationIcon(id)}<span>${label}</span></button>`
+    `<button class="nav-button" aria-label="${label}" id="${id}" type="button" ${view === id ? 'aria-current="page"' : ""}>${navigationIcon(id)}${compact[id] ? `<span class="nav-long">${label}</span><span class="nav-short" aria-hidden="true">${compact[id]}</span>` : `<span>${label}</span>`}</button>`
   ).join("");
   if (role === "manager") return links([["home", "My shift"], ["past-shifts", "Past shifts"], ["bills", "Bills"], ["requests", "Owner requests"], ["security", "Account security"]]);
   const [[label, primary], ...other] = ownerNavigation;
@@ -267,6 +268,12 @@ function shell(content, view = "home") {
     const more = document.getElementById("owner-more");
     const setMore = expanded => more.setAttribute("aria-expanded", String(expanded));
     listen("owner-more", () => setMore(more.getAttribute("aria-expanded") !== "true"));
+    root.querySelector(".app-shell").addEventListener("click", event => {
+      if (!nav.contains(event.target)) setMore(false);
+    });
+    nav.addEventListener("focusout", event => {
+      if (event.relatedTarget && !nav.contains(event.relatedTarget)) setMore(false);
+    });
     nav.addEventListener("keydown", event => {
       if (event.key !== "Escape" || more.getAttribute("aria-expanded") !== "true") return;
       event.preventDefault();
@@ -291,6 +298,8 @@ function listen(id, action, event = "click") {
     if (isNavigation && control.getAttribute("aria-busy") === "true") return;
     if (isNavigation) control.setAttribute("aria-busy", "true");
     try {
+      if (isNavigation && role === "manager" && saveBeforeShiftNavigation &&
+          !await saveBeforeShiftNavigation()) return;
       await action(e);
     } catch (error) {
       if (error.status === 401) {
@@ -411,6 +420,7 @@ function showManager(state, {
     ${lastSubmission ? `<div class="success" role="status">Shift #${lastSubmission.id} submitted by ${safe(lastSubmission.submitter)}.</div>` : ""}
     ${managerOpeningStockCard()}
     <form id="open-shift" class="manager-shift-setup" novalidate>
+      ${canResume ? "" : '<div class="step-meter"><span id="setup-progress-label"></span><progress aria-labelledby="setup-progress-label"></progress></div>'}
       <section class="card card-flow" data-setup-step="1">
         <h2 id="manager-shift-title" tabindex="-1">Choose your shift</h2>
         <div class="manager-shift-choices" role="radiogroup" aria-labelledby="manager-shift-title">
@@ -436,6 +446,7 @@ function showManager(state, {
       <section class="card card-flow" data-setup-step="2" hidden>
         <h2 tabindex="-1">Choose your machines and nozzles</h2>
         <p>Open a machine and tick the nozzles you will use.</p>
+        <strong class="setup-selection" role="status"></strong>
         <div class="manager-setup-machines">${groups.map(({name, legacy, rows}) => `<details class="business-record"
           ${rows.some(nozzle => selectedNozzles.includes(nozzle.id)) ? "open" : ""}>
           <summary>${legacy ? `M${legacy} · Machine ${legacy}` : name ? `<span translate="no">${safe(name)}</span>` : "Other nozzles"}</summary>
@@ -496,6 +507,9 @@ function showManager(state, {
     step = next;
     document.getElementById("manager-opening-stock").hidden = step !== 1;
     const selected = selection();
+    const meter = form.querySelector(".step-meter progress");
+    if (meter) updateShiftProgress(meter, step, active ? 4 : 3);
+    form.querySelector(".setup-selection").textContent = selected.size + " selected";
     for (const section of form.querySelectorAll("[data-setup-step]")) {
       section.hidden = Number(section.dataset.setupStep) !== step;
     }
@@ -506,7 +520,10 @@ function showManager(state, {
       group.hidden = !group.querySelector("[data-setup-nozzle]:not([hidden])");
     }
     document.getElementById("setup-to-readings").disabled = !selected.size;
-    if (focus) form.querySelector(`[data-setup-step="${step}"] h2`).focus();
+    if (focus) {
+      form.querySelector(`[data-setup-step="${step}"] h2`).focus({preventScroll:true});
+      form.scrollIntoView({block:"start"});
+    }
   };
 
   const changes = () => {
@@ -785,6 +802,33 @@ function ownerToday() {
   return [date.year, date.month, date.day].join("-");
 }
 
+function dayPicker(day, past = false) {
+  return `<div class="date-control">
+    <label for="date">${past ? "Shift date" : "Business date"}</label>
+    <div class="day-selector">
+      <button id="previous-day" type="button" class="secondary" aria-label="Previous day" title="Previous day">${icon("arrow")}</button>
+      <input id="date" name="date" type="date" value="${safe(day)}" ${past ? `max="${ownerToday()}" required` : ""}>
+      <button id="next-day" type="button" class="secondary" aria-label="Next day" title="Next day"
+        ${past && day >= ownerToday() ? "disabled" : ""}>${icon("arrow")}</button>
+    </div>
+  </div>`;
+}
+
+function bindDayPicker(update) {
+  const input = document.getElementById("date");
+  const next = document.getElementById("next-day");
+  const sync = () => { next.disabled = !!input.max && input.value >= input.max; };
+  input.addEventListener("input", sync);
+  for (const [id, delta] of [["previous-day",-1], ["next-day",1]]) {
+    listen(id, async () => {
+      if (!input.value) input.value = input.defaultValue;
+      input.stepUp(delta);
+      sync();
+      return update(id);
+    });
+  }
+}
+
 function bindDateFilter(endpoint, render) {
   const control = document.querySelector("#date");
   const controls = document.querySelector(".report-controls");
@@ -822,6 +866,7 @@ function bindDateFilter(endpoint, render) {
       }
     }
   };
+  bindDayPicker(update);
   listen("date", () => update(), "change");
   listen("date-today", () => {
     control.value = ownerToday();
@@ -841,7 +886,7 @@ function showOwner(data) {
   const needsOpeningStock = data.can_edit_opening_stock && !data.opening_stock_confirmed;
   shell(`<div class="dashboard-heading">
     ${heading("", "Station overview")}
-    <div class="report-controls"><label class="date-control">Business date<input id="date" type="date" value="${safe(data.date)}"></label>
+    <div class="report-controls">${dayPicker(data.date)}
       <button id="date-today" class="secondary" type="button">Today</button>
       <button id="open-daily-report" class="primary" type="button">Open daily report ${icon("arrow")}</button></div>
   </div>

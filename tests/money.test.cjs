@@ -22,9 +22,7 @@ test('One Owner ledger shows incoming and outgoing balances across desktop and m
   const post=async(route,data)=>{const result=await context.request.post(origin+'/api/'+route,{data});assert.equal(result.status(),200,await result.text());return result.json();};
   const openMoneyTool = async name => {
     const tools = page.getByRole('navigation', {name:'Money tools'});
-    if (!await tools.locator('details').evaluate(element => element.open)) {
-      await tools.getByText('Money tools', {exact:true}).click();
-    }
+    assert.equal(await tools.getByRole('button',{name,exact:true}).isVisible(),true);
     await tools.getByRole('button', {name, exact:true}).click();
     await page.getByRole('heading', {name, exact:true, level:1}).waitFor();
   };

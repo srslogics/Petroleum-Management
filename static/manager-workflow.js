@@ -1,6 +1,14 @@
 "use strict";
 
 let stopManagerDraft = null;
+let saveBeforeShiftNavigation = null;
+
+function updateShiftProgress(meter, step, total) {
+  meter.max = total;
+  meter.value = step;
+  meter.previousElementSibling.textContent = `Step ${step} of ${total}`;
+}
+
 let saveManagerDraftBeforeLogout = null;
 const managerMethods = {cash:'Cash',upi:'UPI',card:'Card'};
 const fleetMethods = {hp_pay:"HP Pay", dt_plus:"DT Plus"};
@@ -389,7 +397,7 @@ async function showManagerEntry(active) {
     </div>
 
     <form id="close-shift" class="manager-entry-form" novalidate>
-      <p id="manager-step-progress" class="manager-step-progress"></p>
+      <div class="step-meter"><span id="manager-step-progress"></span><progress aria-labelledby="manager-step-progress"></progress></div>
     <section id="manager-panel-meters" class="card card-flow manager-panel"><header class="section-head"><div><h2>Closing readings</h2><p>Enter the meter reading for each nozzle when you finish selling fuel.</p></div>${active.independent ? "" : '<button id="manager-choose-nozzles" type="button" class="secondary">My nozzles</button>'}</header>
     <p id="manager-nozzle-count" class="quiet" role="status"></p><p id="manager-nozzles-empty" hidden>Choose My nozzles to show the meters you’re working on.</p><div class="nozzle-list">${managerMachineSections(active.nozzles, nozzle => managerMeterRow(nozzle, active.rates))}</div>
 
@@ -485,13 +493,14 @@ async function showManagerEntry(active) {
     current = index;
     for (const panel of panels) panel.hidden = panel.id !== "manager-panel-" + id;
     form.dataset.step = id;
-    progress.textContent = `Step ${index + 1} of ${steps.length}`;
+    updateShiftProgress(progress.nextElementSibling, index + 1, steps.length);
     next.hidden = current === steps.length - 1;
     back.hidden = current === 0;
     try { sessionStorage.setItem(stepKey, id); } catch {}
     if (focus) {
       document.getElementById("manager-entry-tools").open = false;
-      form.querySelector(".manager-panel:not([hidden]) h2").focus();
+      form.querySelector(".manager-panel:not([hidden]) h2").focus({preventScroll:true});
+      form.scrollIntoView({block:"start"});
     }
   };
   for (const panel of panels) panel.querySelector("h2").tabIndex = -1;
@@ -634,7 +643,11 @@ function bindShiftDraft(form, active) {
   let closureMessage;
   let local;
   try { local = JSON.parse(sessionStorage.getItem(key)); } catch {}
-  const message = text => { if (!stopped) status.textContent = text; };
+  const message = text => {
+    if (stopped) return;
+    status.textContent = text;
+    status.classList.toggle("needs-save", conflict || (dirty && text !== "Saving…"));
+  };
   const mirror = () => {
     try {
       if (dirty) sessionStorage.setItem(key, JSON.stringify({version, base, data: managerDraftData(form), dirty, conflict}));
@@ -792,10 +805,16 @@ function bindShiftDraft(form, active) {
   form.addEventListener("input", edited);
   form.addEventListener("change", edited);
   listen("manager-save-now", save);
-  listen("manager-choose-shift", async () => {
+  saveBeforeShiftNavigation = async () => {
     await save();
-    if (dirty || conflict || !form.isConnected) return;
-    await showHome();
+    if (dirty || conflict) {
+      status.scrollIntoView({block:"center"});
+      return false;
+    }
+    return form.isConnected;
+  };
+  listen("manager-choose-shift", async () => {
+    if (await saveBeforeShiftNavigation()) await showHome();
   });
   listen("manager-next-after-submission", chooseNext);
   listen("manager-refresh-shift", async () => {
@@ -822,6 +841,7 @@ function bindShiftDraft(form, active) {
     if (stopped) return;
     mirror();
     stopped = true;
+    saveBeforeShiftNavigation = null;
     saveManagerDraftBeforeLogout = null;
     clearTimeout(timer);
     clearInterval(statusTimer);

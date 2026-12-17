@@ -24,7 +24,6 @@
 .manager-stock-action { display: grid; justify-items: start; gap: .2rem; }
 .manager-stock-action:empty { display: none; }
 .manager-entry-pages > .opening-reading-actions { margin: 0 0 1rem; align-items: center; }
-.manager-step-progress { margin-bottom: .5rem; color: var(--muted); font-size: var(--text-small); }
 .manager-page-actions { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: .75rem; }
 .manager-panel { margin: 0; }
 .manager-panel h2:focus, #manager-till-form h3:focus { outline: 0; }
@@ -90,3 +89,24 @@
 .manager-setup-cash { max-width: 24rem; display: grid; gap: .55rem; }
 .manager-shift-setup .opening-reading-actions { margin-top: 0; }
 .manager-shift-setup > .form-error:empty { display: none; }
+
+.step-meter {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  color: var(--muted);
+  font-size: var(--text-small);
+  margin-bottom: .75rem;
+}
+.step-meter progress { flex: 1; width: 0; height: .45rem; accent-color: var(--accent); }
+.manager-shift-setup, .manager-entry-form { scroll-margin-top: 1rem; }
+.manager-shift-choice:has(input:checked) { background: var(--accent-soft); color: var(--accent-hover); }
+.setup-selection { color: var(--accent-hover); }
+.manager-entry-pages #manager-save-status.needs-save { color: var(--warning); font-weight: var(--weight-semibold); }
+@media (min-width: 960px) {
+  .manager-shift-choices { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: none; }
+}
+@media (max-width: 760px) {
+  .manager-shift-setup .opening-reading-actions .primary, .manager-page-actions .primary { flex: 1; }
+  .manager-shift-choice { min-height: 52px; }
+}

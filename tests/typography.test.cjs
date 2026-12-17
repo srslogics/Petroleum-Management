@@ -143,7 +143,6 @@ test('typography stays consistent across roles, reports, phone layouts and offli
     const financeTab = {Receivables:'To collect', Payables:'To pay', Payroll:'To pay', Banking:'Banking'}[name];
     await page.getByRole('button',{name:financeTab ? 'Ledger' : name,exact:true}).click();
     if (financeTab) {
-      await page.getByRole('navigation',{name:'Money tools'}).getByText('Money tools',{exact:true}).click();
       await page.getByRole('button',{name:financeTab,exact:true}).click();
       await page.getByRole('heading',{name:financeTab,exact:true,level:1}).waitFor();
       if (name === 'Payroll') await page.getByRole('tab',{name:'Salaries',exact:true}).click();
@@ -178,6 +177,16 @@ test('typography stays consistent across roles, reports, phone layouts and offli
   await page.goto(origin+'/manager');
   await page.getByRole('heading',{name:'Open a shift',exact:true}).waitFor();
   await audit('manager-opening');
+  await page.getByRole('button',{name:'Past shifts',exact:true}).click();
+  const historyDay = page.getByLabel('Shift date');
+  const todayDate = await historyDay.inputValue();
+  assert.ok(await page.locator('#next-day').isDisabled());
+  await page.locator('#previous-day').click();
+  await page.locator('#date:not([value="'+todayDate+'"])').waitFor();
+  await page.locator('#next-day').click();
+  await page.locator('#date[value="'+todayDate+'"]').waitFor();
+  await page.getByRole('button',{name:'My shift',exact:true}).click();
+  await page.locator('#open-shift').waitFor();
   assert.ok(await page.getByRole('navigation',{name:'Station Manager App navigation'}).evaluate(nav => nav.scrollWidth <= nav.clientWidth + 1));
   await page.getByRole('button',{name:'Choose nozzles',exact:true}).click();
   await page.locator('[data-setup-step="2"]').getByText('Other nozzles',{exact:true}).click();
