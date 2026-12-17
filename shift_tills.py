@@ -38,6 +38,8 @@ def save_till(db, shift_id, manager_id, data, *, closed_at=None):
 
 
 def with_cash_difference(till):
+    if till.get("cash_from_count"):
+        return dict(till, expected=None, cash_difference=None)
     expected = till["opening_cash"] + till["cash"] - till["expenses"]
     counted = till["counted"]
     return {**till, "expected": expected, "cash_difference": counted - expected if counted is not None else None}
@@ -57,8 +59,8 @@ def till_revision(tills):
 
 
 def till_state(tills, manager_id):
-    totals = {key: sum(till[key] for till in tills) for key in ("opening_cash", "cash", "expenses", "expected")}
-    for key in ("counted", "cash_difference"):
+    totals = {key: sum(till[key] for till in tills) for key in ("opening_cash", "cash", "expenses")}
+    for key in ("counted", "expected", "cash_difference"):
         totals[key] = None if any(till[key] is None for till in tills) else sum(till[key] for till in tills)
     open_managers = [till["manager"] for till in tills if till["closed_at"] is None]
     return {

@@ -547,6 +547,18 @@ async function showManagerEntry(active) {
     for (const input of panel.querySelectorAll("input:not([type=hidden]), select, textarea")) {
       if ((personal || input.value) && !input.reportValidity()) return;
     }
+    if (personal && current === 0) {
+      for (const fuel of fuelNames) {
+        const movement = active.nozzles.filter(n => n.fuel === fuel)
+          .reduce((sum, n) => sum + inputAmount(form, "closing_" + n.id, 1000) - n.opening, 0);
+        const field = form.elements["testing_" + fuel];
+        if (inputAmount(form, field.name, 1000) > movement) {
+          field.focus();
+          stepFormError.textContent = "Testing fuel cannot exceed the meter litres.";
+          return;
+        }
+      }
+    }
     next.disabled = true;
     const from = current;
     try {

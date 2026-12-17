@@ -16,7 +16,7 @@ const clock = new Intl.DateTimeFormat("en-IN", {
 const safe = value => String(value ?? "").replace(/[&<>"']/g, character => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 }[character]));
-const money = minor => rupees.format(minor / 100);
+const money = minor => minor === null ? "Not independently checked" : rupees.format(minor / 100);
 const volume = milli => litres.format(milli / 1000) + " L";
 const decimal = (value, scale) => value / scale;
 const timestamp = value => clock.format(new Date(value));
@@ -618,7 +618,7 @@ function showClosing(active, original = null, source = "home") {
       <div class="work-grid">
         <div class="stack">
           <section class="card">
-            <header class="section-head"><div><h2>Nozzle meters</h2><p>Litres sold = closing reading − opening reading.</p></div></header>
+            <header class="section-head"><div><h2>Nozzle meters</h2><p>Meter litres = closing reading − opening reading.</p></div></header>
             <div class="nozzle-list">${active.nozzles.map(nozzle => `<div class="nozzle-row">
               <div><strong>${safe(nozzle.code)}</strong> ${fuelTag(nozzle.fuel)}
                 <small>Opening ${volume(nozzle.opening)} · ${money(active.rates[nozzle.fuel])} / L</small>
@@ -627,13 +627,14 @@ function showClosing(active, original = null, source = "home") {
                 ${numberField("Closing reading (L)", "closing_" + nozzle.id, {
                   step: "0.001", min: decimal(nozzle.opening, 1000), required: true,
                 })}
-                ${numberField("Testing fuel (L)", "testing_" + nozzle.id, {step: "0.001", placeholder: "Optional"})}
+
               </div>
             </div>`).join("")}</div>
           </section>
           <section class="card">
             <header class="section-head"><div><h2>Stock movements</h2><p>Enter delivery totals and any closing physical measurements.</p></div></header>
             <div class="fuel-grid">${fuelNames.map(fuel => `<div class="fuel-entry">${fuelTag(fuel)}
+              ${numberField("Testing fuel (L)", "testing_" + fuel, {step: "0.001", placeholder: "Optional"})}
               ${numberField("Delivered (L)", "delivery_" + fuel, { step: "0.001" })}
               ${numberField("Physical stock (L)", "physical_" + fuel, { step: "0.001", placeholder: "Optional" })}
             </div>`).join("")}</div>
@@ -656,9 +657,9 @@ function showClosing(active, original = null, source = "home") {
         <aside class="card reconciliation">
           <h2>Reconciliation</h2>
           <dl class="key-values">
-            <div><dt>Metered sales</dt><dd id="metered">—</dd></div>
+            <div><dt>Actual sales</dt><dd id="metered">—</dd></div>
             <div><dt>Total collections</dt><dd id="collections-total">—</dd></div>
-            <div><dt>Collections − metered sales</dt><dd id="collections-diff">—</dd></div>
+            <div><dt>Collections − actual sales</dt><dd id="collections-diff">—</dd></div>
           </dl>
           <dl class="key-values">
             ${tills.length ? '<div><dt>Opening cash</dt><dd id="opening-cash">—</dd></div>' : ""}
@@ -680,7 +681,7 @@ function showClosing(active, original = null, source = "home") {
     lastSubmission = await api("/shifts/" + active.id + (original ? "/revise" : "/submit"), {
       correction_reason: values.correction_reason, expected_version: original?.version,
       closings: Object.fromEntries(active.nozzles.map(nozzle => [nozzle.id, values["closing_" + nozzle.id]])),
-      testing_fuel: Object.fromEntries(active.nozzles.map(nozzle => [nozzle.id, values["testing_" + nozzle.id]])),
+      testing_fuel: byFuel("testing_"),
       deliveries: byFuel("delivery_"), physical: byFuel("physical_"),
       collections: Object.fromEntries(editableMethods.map(key => [key, values[key]])),
       fleet_payments: Object.fromEntries(Object.keys(fleetMethods).map(key => [key, values[key]])),
@@ -736,6 +737,13 @@ function updatePreview(form, active) {
       output.textContent = "Sold " + volume(difference);
     }
   }
+  for (const fuel of fuelNames) {
+    const field = form.elements["testing_" + fuel];
+    if (!field) continue;
+    const tested = inputAmount(form, field.name, 1000);
+    if (tested === null || tested > Number(sold[fuel])) hasAllReadings = false;
+    else sold[fuel] -= BigInt(tested);
+  }
   const sales = hasAllReadings ? fuelNames.reduce((total, fuel) =>
     total + Number((sold[fuel] * BigInt(active.rates[fuel]) + 500n) / 1000n), 0) : null;
   for (const fuel of fuelNames) {
@@ -747,7 +755,7 @@ function updatePreview(form, active) {
   const expenses = form.elements.expenses ? inputAmount(form, "expenses", 100) : tillTotals?.expenses ?? null;
   const counted = form.elements.counted ? inputAmount(form, "counted", 100, true) : tillTotals?.counted ?? null;
   const opening = active.per_till || active.tills?.length ? tillTotals?.opening_cash ?? null : 0;
-  const expected = [opening, cash, expenses].includes(null) ? null : opening + cash - expenses;
+  const expected = active.tills?.some(till => till.cash_from_count) || [opening, cash, expenses].includes(null) ? null : opening + cash - expenses;
   const collections = [cash, ...Object.keys({...methodNames, ...fleetMethods}).filter(key => key !== "cash" && form.elements[key])
     .map(key => inputAmount(form, key, 100))];
   const collectionTotal = collections.includes(null) ? null : collections.reduce((total, amount) => total + amount, 0);
@@ -858,16 +866,16 @@ function showOwner(data) {
       <div class="fuel-performance">${fuelNames.map(fuel => {
         const sales = data.daily[fuel];
         return `<div><span class="fuel-name">${fuel}</span><strong>${money(sales.sales)}</strong>
-          <span>${volume(sales.litres)} sold</span><small>Selling rate ${data.setup.fuels[fuel].rate ? money(data.setup.fuels[fuel].rate) + " / L" : "not configured"}</small></div>`;
+          <span>${volume(sales.litres)} sold</span><small>${data.rates[fuel].length ? "Rate used " + data.rates[fuel].map(money).join(" / ") + " per L" : "No recorded sales"}</small></div>`;
       }).join("")}</div>
     </section>
     <section class="attention-surface" aria-label="Shift review">
       <h2>Shift review</h2>
       <strong class="review-number">${pending}<span>awaiting review</span></strong>
       ${pending ? "" : `<p>${data.shifts.length ? "All submitted shifts have been reviewed." : "Submitted shifts will appear here for review."}</p>`}
-      <dl class="review-breakdown"><div><dt>Submitted</dt><dd>${data.shifts.length}</dd></div>
+      <dl class="review-breakdown"><div><dt>Submitted records</dt><dd>${data.shifts.length}</dd></div>
         <div><dt>Reviewed</dt><dd>${data.shifts.length - pending}</dd></div>
-        <div><dt>Cash differences</dt><dd>${data.shifts.filter(shift => shift.cash_difference !== 0).length} shifts</dd></div></dl>
+        <div><dt>Cash differences</dt><dd>${data.shifts.filter(shift => Boolean(shift.cash_difference)).length} shifts</dd></div></dl>
       ${pending ? '<button id="review-next-shift" class="primary owner-review-next" type="button">Review next shift ' + icon("arrow") + '</button>' : ""}
     </section>
     ${businessOverview(business)}
@@ -876,12 +884,12 @@ function showOwner(data) {
         <header class="section-head"><h2 id="shift-heading">Submitted shifts</h2></header>
         ${data.shifts.length ? `<div class="table-scroll" role="region" aria-labelledby="shift-heading" tabindex="0">
           <table class="shift-table" role="table">
-          <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Shift / submitted by</th><th scope="col" role="columnheader">Submitted at</th><th scope="col" role="columnheader" class="numeric">Metered sales</th>
+          <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Shift / submitted by</th><th scope="col" role="columnheader">Submitted at</th><th scope="col" role="columnheader" class="numeric">Actual sales</th>
             <th scope="col" role="columnheader" class="numeric">Cash difference</th><th scope="col" role="columnheader">Review status</th><th scope="col" role="columnheader"><span class="sr-only">Open report</span></th></tr></thead>
           <tbody role="rowgroup">${data.shifts.map(shift => `<tr role="row">
-            <th scope="row" role="rowheader"><strong>Shift #${shift.id}</strong><small>${safe(shift.submitter)}</small></th>
+            <th scope="row" role="rowheader"><strong>Shift ${shift.shift_slot} · #${shift.id}</strong><small>${safe(shift.submitter)}</small></th>
             <td role="cell" class="shift-submitted-at">${timestamp(shift.submitted_at)}</td>
-            <td role="cell" class="numeric"><span class="shift-mobile-label" aria-hidden="true">Metered sales</span>${money(shift.sales)}</td>
+            <td role="cell" class="numeric"><span class="shift-mobile-label" aria-hidden="true">Actual sales</span>${money(shift.sales)}</td>
             <td role="cell" class="numeric ${shift.cash_difference ? "discrepancy" : ""}"><span class="shift-mobile-label" aria-hidden="true">Cash difference</span>${money(shift.cash_difference)}</td>
             <td role="cell">${reviewStatus(shift)}</td>
             <td role="cell" class="shift-report-action"><button class="row-action" id="shift-${shift.id}" type="button" aria-label="Open shift ${shift.id} report"><span class="shift-mobile-label">Open shift</span>${icon("arrow")}</button></td>
@@ -899,7 +907,7 @@ function showOwner(data) {
           <dl class="key-values">
             <div><dt>Opening stock</dt><dd>${volume(item.opening)}</dd></div>
             <div><dt>Delivered</dt><dd>${volume(item.delivery)}</dd></div>
-            <div><dt>Metered sales</dt><dd>${volume(item.sold)}</dd></div>
+            <div><dt>Meter litres</dt><dd>${volume(item.sold)}</dd></div>
             <div><dt>Latest physical stock</dt><dd>${item.physical ? volume(item.physical.litres) : "No reading"}</dd></div>
           </dl>
           ${item.physical ? `<small>Measured in shift #${item.physical.shift_id} · ${timestamp(item.physical.at)}</small>` : ""}
@@ -930,7 +938,7 @@ function showReport(shift, source = "home") {
     ...Object.entries(methodNames).map(([method, label]) => [label, shift.collections[method]]),
     ...Object.entries(shift.fleet_payments || {}).map(([method, amount]) => [fleetMethods[method], amount]),
     ["Total collections", shift.collection_total],
-    ["Collections − metered sales", shift.collection_difference, true],
+    ["Collections − actual sales", shift.collection_difference, true],
     ["Till expenses", shift.expenses],
     ...(shift.tills?.length ? [["Opening cash", shift.opening_cash]] : []),
     ["Expected cash", shift.expected],
@@ -947,8 +955,7 @@ function showReport(shift, source = "home") {
           <dl class="key-values horizontal">
             <div><dt>Opening</dt><dd>${volume(nozzle.opening)}</dd></div>
             <div><dt>Closing</dt><dd>${volume(nozzle.closing)}</dd></div>
-            <div><dt>Sold</dt><dd>${volume(nozzle.litres)}</dd></div>
-            <div><dt>Testing fuel (L)</dt><dd>${volume(nozzle.testing_fuel || 0)}</dd></div>
+            <div><dt>Meter litres</dt><dd>${volume(nozzle.litres)}</dd></div>
           </dl>
         </div>`).join("")}</div>
       </section>
@@ -958,7 +965,10 @@ function showReport(shift, source = "home") {
           return `<div class="metric">${fuelTag(fuel)}<strong>${money(item.sales)}</strong>
             <dl class="key-values">
               <div><dt>Rate used</dt><dd>${money(item.rate)} / L</dd></div>
-              <div><dt>Sold</dt><dd>${volume(item.litres)}</dd></div>
+              <div><dt>Meter litres</dt><dd>${volume(item.litres)}</dd></div>
+              <div><dt>Testing fuel</dt><dd>${volume(item.testing_fuel)}</dd></div>
+              ${item.original_testing_fuel != null ? `<div><dt>Before reconciliation</dt><dd>${volume(item.original_testing_fuel)}</dd></div>` : ""}
+              <div><dt>Sold</dt><dd>${volume(item.sold_litres)}</dd></div>
               <div><dt>Delivered</dt><dd>${volume(item.delivery)}</dd></div>
               <div><dt>Physical stock</dt><dd>${item.physical === null ? "No reading" : volume(item.physical)}</dd></div>
             </dl>

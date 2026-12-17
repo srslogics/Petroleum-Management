@@ -2,12 +2,14 @@
 
 function businessOverview(data) {
   const count = data.exceptions_count;
+  const shifts = data.active_shifts;
+  const ready = shifts.filter(item => item.handed_over).length;
   const balance = data.customer_balance + data.market_balance;
   return `<section class="owner-control-summary" aria-label="Current operations and balances">
     <button id="overview-operations" type="button" class="overview-action" aria-label="View operations">
-      <span class="action-label">${navigationIcon('operations')} Current shift</span>
-      <strong>${data.active ? 'Shift #' + data.active.id : 'No active shift'}</strong>
-      <span class="action-detail">${data.active ? `${safe(data.active.opener)} · ${data.active.hours}h open${data.active.overdue ? ' · Overdue' : ''}` : 'Ready when your team is'}<span aria-hidden="true">↗</span></span>
+      <span class="action-label">${navigationIcon('operations')} Station shifts</span>
+      <strong>${shifts.length ? (shifts.length - ready) + ' in progress' : 'No active shift'}</strong>
+      <span class="action-detail">${ready ? ready + ' awaiting reconciliation' : shifts.length ? shifts.map(item => safe(item.opener)).join(", ") : 'Ready when your team is'}<span aria-hidden="true">↗</span></span>
     </button>
     <button id="overview-exceptions" type="button" class="overview-action ${count ? 'needs-attention' : ''}" aria-label="${count} exceptions need attention">
       <span class="action-label">${navigationIcon('exceptions')} Exceptions</span><strong>${count ? count + ' to check' : 'All clear'}</strong>
@@ -62,7 +64,7 @@ function downloadCustomerStatement(customer, today) {
 
 function currentShiftCard(active) {
   const suffix = active?.independent ? "-" + active.id : "";
-  const ready = active?.till_status?.some(till => till.finished);
+  const ready = active?.till_status?.length && active.till_status.every(till => till.finished);
   return `<section class="card card-flow" aria-labelledby="current-shift-heading${suffix}">
     <header class="section-head">
       <div><h2 id="current-shift-heading${suffix}">${active?.independent ?
@@ -72,7 +74,7 @@ function currentShiftCard(active) {
       ${suffix ? "" : '<button id="refresh-operations" class="secondary" type="button">Refresh status</button>'}
     </header>
     ${active ? `<dl class="shift-facts">
-      <div><dt>Status</dt><dd>${moneyBadge(active.overdue ? 'Overdue' : 'Open', active.overdue ? 'warning' : 'positive')}${active.overdue ? '<small>Open for 12 hours or more</small>' : ''}</dd></div>
+      <div><dt>Status</dt><dd>${moneyBadge(ready ? 'Ready to reconcile' : active.overdue ? 'Overdue' : 'Open', active.overdue && !ready ? 'warning' : 'positive')}${active.overdue && !ready ? '<small>Open for 12 hours or more</small>' : ''}</dd></div>
       <div><dt>Time open</dt><dd>${active.hours} hours</dd></div>
       <div><dt>Opened</dt><dd><time datetime="${safe(active.opened_at)}">${timestamp(active.opened_at)}</time></dd></div>
       <div><dt>Business date</dt><dd><time datetime="${safe(active.business_date)}">${businessDay(active.business_date, 'medium')}</time></dd></div>
@@ -125,7 +127,7 @@ async function openShiftMeterReadings(active, button) {
 
 async function reviewStationClosing(active, button) {
   const path = "/shifts/" + active.id;
-  const {version, till_revision, nozzles, tills} = await api(path + "/meters");
+  const {version, till_revision, nozzles, tills, testing} = await api(path + "/meters");
   if (!button.isConnected) return;
   const missing = nozzles.filter(nozzle => {
     const closing = Number(nozzle.closing);
@@ -133,6 +135,8 @@ async function reviewStationClosing(active, button) {
       closing > 1000000000 || Math.round(closing * 1000) < nozzle.opening;
   });
   const open = tills.filter(till => !till.closed_at);
+  const excessive = fuelNames.filter(fuel => testing[fuel] > nozzles.filter(n => n.fuel === fuel)
+    .reduce((total, n) => total + Math.round(Number(n.closing) * 1000) - n.opening, 0));
   const ready = tills.length > 0 && !open.length && !missing.length;
   moneyDialog("Review station shift", `<p class="money-dialog-intro">Shift #${active.id}. Closing the shift saves the readings and till figures in your Daily report.</p>
     ${missing.length ? `<p class="inline-warning">Add meter readings for ${missing.map(nozzle => safe(nozzle.code)).join(", ")} using Enter closing meter readings.</p>` : ""}
@@ -142,9 +146,15 @@ async function reviewStationClosing(active, button) {
       nozzles.map(nozzle => [safe(nozzle.code), nozzle.opening === null ? "Missing" : volume(nozzle.opening),
         String(nozzle.closing).trim() && Number.isFinite(Number(nozzle.closing)) ? volume(Math.round(Number(nozzle.closing) * 1000)) : "Missing"]))}
     ${tills.length && !open.length ? `<h3 id="owner-closing-tills">Manager tills</h3>${tillBreakdown("owner-closing-tills", tills)}` : ""}
-    <form id="owner-close-shift" class="money-form">${errorbox}<button class="primary" ${ready ? "" : "disabled"}>Close station shift</button></form>`, true);
-  bindForm("owner-close-shift", async () => {
-    const report = await api(path + "/close-from-draft", {draft_version: version, till_revision});
+    <form id="owner-close-shift" class="money-form">
+      ${fuelNames.map(fuel => ready && excessive.includes(fuel)
+        ? `<p class="inline-warning">${fuel} testing (${volume(testing[fuel])}) exceeds meter litres.</p>` +
+          numberField("Correct " + fuel + " testing (L)", "testing_" + fuel, {required:true,step:"0.001"})
+        : `<p>${fuel} testing · ${volume(testing[fuel])}</p>`).join("")}
+      ${errorbox}<button class="primary" ${ready ? "" : "disabled"}>Close station shift</button></form>`, true);
+  bindForm("owner-close-shift", async form => {
+    const report = await api(path + "/close-from-draft", {draft_version: version, till_revision,
+      testing_corrections:Object.fromEntries(excessive.map(fuel => [fuel, form.elements["testing_" + fuel].value]))});
     showReport(report, "operations");
     showBusinessNotice("Station shift closed. It is now in the Daily report.");
   });
@@ -359,9 +369,16 @@ function correctionPanel(shift) {
 
 function revisionComparison(item) {
   const describe = report => {
-    const rows = { 'Metered sales': money(report.sales), 'Total collections': money(report.collection_total),
+    const actual = fuelNames.reduce((sum, fuel) => {
+      const item = report.fuels[fuel];
+      const testing = item.testing_fuel ?? report.nozzles.filter(n => n.fuel === fuel)
+        .reduce((total,n) => total + (n.testing_fuel || 0), 0);
+      const sold = BigInt(Math.max(0, item.litres - testing));
+      return sum + Number((sold * BigInt(item.rate) + 500n) / 1000n);
+    }, 0);
+    const rows = { 'Actual sales': money(actual), 'Total collections': money(report.collection_total),
       ...(report.tills?.length ? {'Opening cash': money(report.opening_cash)} : {}),
-      'Cash counted': money(report.counted), 'Cash difference': money(report.cash_difference), 'Till expenses': money(report.expenses),
+      'Cash counted': money(report.counted), 'Cash difference': money(report.tills?.some(t => t.cash_from_count) ? null : report.cash_difference), 'Till expenses': money(report.expenses),
       'Expense note': report.expense_note || '—', 'Handover note': report.shift_note || '—' };
     for (const till of report.tills || []) {
       const label = till.manager + ' (till ' + till.manager_id + ')';
@@ -373,7 +390,10 @@ function revisionComparison(item) {
       rows[label + ' collections'] = money(report.fleet_payments?.[method] || 0);
     }
     report.nozzles.forEach(nozzle => { rows[nozzle.code + ' closing meter'] = volume(nozzle.closing); });
-    report.nozzles.forEach(nozzle => { rows[nozzle.code + ' testing fuel'] = volume(nozzle.testing_fuel || 0); });
+    fuelNames.forEach(fuel => {
+      rows[fuel + ' testing fuel'] = volume(report.fuels[fuel].testing_fuel ??
+        report.nozzles.filter(n => n.fuel === fuel).reduce((total,n) => total + (n.testing_fuel || 0),0));
+    });
     fuelNames.forEach(fuel => {
       rows[fuel + ' delivered'] = volume(report.fuels[fuel].delivery);
       rows[fuel + ' physical stock'] = report.fuels[fuel].physical === null ? 'No reading' : volume(report.fuels[fuel].physical);
@@ -406,7 +426,7 @@ function bindCorrectionPanel(shift, source) {
 function fillCorrectionForm(form, shift) {
   const put = (name, value) => { if (form.elements[name]) form.elements[name].value = value; };
   shift.nozzles.forEach(item => put('closing_' + item.id, item.closing / 1000));
-  shift.nozzles.forEach(item => put('testing_' + item.id, item.testing_fuel ? item.testing_fuel / 1000 : ''));
+  fuelNames.forEach(fuel => put('testing_' + fuel, shift.fuels[fuel].testing_fuel / 1000));
   fuelNames.forEach(fuel => {
     put('delivery_' + fuel, shift.fuels[fuel].delivery / 1000);
     put('physical_' + fuel, shift.fuels[fuel].physical === null ? '' : shift.fuels[fuel].physical / 1000);
