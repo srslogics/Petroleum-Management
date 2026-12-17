@@ -192,22 +192,7 @@ test('owner controls work through desktop and mobile screens', async t => {
   await page.setViewportSize({width:1440,height:1000});
   await page.getByRole('button',{name:'Overview',exact:true}).click();
 
-  await page.getByRole('button',{name:'WhatsApp',exact:true}).click();
-  const compose = page.getByRole('dialog',{name:'Send with WhatsApp'});
-  await compose.getByLabel('WhatsApp number (optional)').fill('9000000002');
-  await compose.getByRole('button',{name:'Open WhatsApp'}).click();
-  await compose.getByText('Enter a mobile number starting with + and its country code.').waitFor();
-  await compose.getByLabel('WhatsApp number (optional)').fill('+91 90000-00002');
-  await compose.getByLabel('Message',{exact:true}).fill('Hello & welcome!');
-  await context.route('https://wa.me/**', route => route.fulfill({body:'WhatsApp test page'}));
-  const popupEvent = page.waitForEvent('popup');
-  await compose.getByRole('button',{name:'Open WhatsApp'}).click();
-  const popup = await popupEvent;
-  const destination = new URL(popup.url());
-  assert.equal(destination.origin + destination.pathname, 'https://wa.me/919000000002');
-  assert.equal(destination.searchParams.get('text'), 'Hello & welcome!');
-  await popup.close();
-  await compose.getByRole('button',{name:'Close dialog'}).click();
+  assert.equal(await page.locator('#whatsapp-compose').count(),0);
   await page.getByRole('region',{name:'Quick actions'}).getByRole('button',{name:'Add bill'}).click();
   const quickBill = page.getByRole('dialog',{name:'Add bill',exact:true});
   await quickBill.getByLabel('Supplier / payee').waitFor();
@@ -418,7 +403,7 @@ test('owner controls work through desktop and mobile screens', async t => {
   await post('owner/managers',{name:'Mobile Manager',phone:'+91 90000-00002',password:'ManagerTestPassword123!'});
   await page.getByRole('button',{name:'Team',exact:true}).click();
   await page.locator('summary').filter({hasText:'Mobile Manager'}).click();
-  assert.equal(await page.getByRole('link',{name:'WhatsApp Mobile Manager',exact:true}).getAttribute('href'), 'https://wa.me/919000000002');
+  assert.equal(await page.getByRole('link',{name:'WhatsApp Mobile Manager'}).count(),0);
   const account = page.locator('.business-record').filter({has:page.locator('summary',{hasText:'Asha Patil'})});
   await account.locator('summary').click();
   await account.getByRole('button',{name:'Deactivate manager',exact:true}).click();

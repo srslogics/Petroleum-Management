@@ -398,7 +398,8 @@ class Automation:
         for f in forecasts:
             if f['reorder']:alerts.append(dict(kind='Reorder forecast',message=f"{f['fuel']} may reach the low-stock threshold in {f['days_to_low']} days at recent sales rates."))
         reminders=[dict(name=c['name'],balance=c['balance'],due_date=c['due_date'],message=f"Payment reminder for {c['name']}: ₹{c['balance']/100:,.2f} is outstanding"+(f", due {c['due_date']}" if c['due_date'] else '')+'. Please share the payment reference once paid.') for c in business['customers'] if c['balance']>0]
-        return dict(today=self.today.isoformat(),imports=imports,drafts=drafts,rules=self.rules(rule_rows),forecasts=forecasts,alerts=alerts,reminders=reminders,
+        return dict(today=self.today.isoformat(),whatsapp=self.env.get("whatsapp", {}).get(str(self.sid), []),
+                    imports=imports,drafts=drafts,rules=self.rules(rule_rows),forecasts=forecasts,alerts=alerts,reminders=reminders,
           settlements=[s for s in business['settlements'] if s['remaining']>0],outgoing=[e for e in ledger['entries'] if not e['voided_at'] and e['method']=='bank'],
           feeds=list(map(dict, feeds)),
           last_run=dict(runs[0]) if runs else None,

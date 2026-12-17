@@ -48,13 +48,6 @@ test('One Owner ledger shows incoming and outgoing balances across desktop and m
   await contact.getByLabel('Contact name').fill('Fleet B');
   await contact.getByLabel('WhatsApp number (optional)').fill('9000000001');
   await contact.getByRole('button',{name:'Save contact',exact:true}).click();
-  await page.getByRole('button',{name:'WhatsApp Fleet B',exact:true}).click();
-  const chat = page.getByRole('dialog',{name:'Message Fleet B'});
-  assert.equal(await chat.getByLabel('WhatsApp number (optional)').inputValue(),'+919000000001');
-  const findContact = chat.getByRole('combobox',{name:'Find a saved contact (optional)'});
-  await findContact.fill('other person');
-  assert.equal(await chat.getByLabel('WhatsApp number (optional)').inputValue(),'');
-  await chat.getByRole('button',{name:'Close dialog'}).click();
   await openCollections();
   await page.getByRole('tab',{name:/^Fuel credit/}).click();
   await page.getByRole('heading',{name:'No fuel credit recorded yet'}).waitFor();
@@ -128,8 +121,11 @@ test('One Owner ledger shows incoming and outgoing balances across desktop and m
   await dialog.getByText('Fuel credit sale',{exact:true}).waitFor();
   await dialog.getByText('Receivable payment',{exact:true}).waitFor();
   assert.match(await dialog.locator('.ledger-balances dd').first().textContent(),/₹3,200.00/);
-  await dialog.getByRole('button',{name:'WhatsApp',exact:true}).click();
-  assert.equal(await dialog.getByLabel('WhatsApp number (optional)').inputValue(),'+919000000001');
+  await dialog.getByRole('button',{name:'Statement PDF'}).click();
+  const pdfDownload = page.waitForEvent('download');
+  await dialog.getByRole('button',{name:'Download PDF'}).click();
+  require('node:child_process').execFileSync(process.env.PYTHON || 'python3', ['-c',
+    'import sys,pypdfium2 as pdf; doc=pdf.PdfDocument(sys.argv[1]); assert len(doc)>=1; doc[0].render()',await (await pdfDownload).path()]);
   await page.keyboard.press('Escape');
   await openMoneyTool('Banking');
   await page.getByRole('heading',{name:'Settlements & deposits',exact:false}).waitFor();
@@ -179,7 +175,8 @@ test('One Owner ledger shows incoming and outgoing balances across desktop and m
   await dialog.getByRole('button',{name:'Add bill',exact:true}).click();
   await page.getByRole('alert').getByText('Record saved.').waitFor();
   await page.getByRole('heading',{name:'To pay',exact:true,level:1}).waitFor();
-  await page.getByRole('button',{name:'Share bill BILL-QA for Fleet B on WhatsApp'}).click();
+  await page.getByRole('row').filter({hasText:'BILL-QA'}).locator('.money-source-link').click();
+  await dialog.getByRole('button',{name:'Share on WhatsApp'}).click();
   await dialog.getByRole('heading',{name:'Share bill on WhatsApp'}).waitFor();
   assert.equal(await dialog.getByLabel('WhatsApp number (optional)').inputValue(),'+919000000001');
   await dialog.getByRole('button',{name:'Close dialog'}).click();

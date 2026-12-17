@@ -95,20 +95,17 @@ function outgoingTable(tab,entries) {
       const party=outgoingParty(row);
       const reference=row.period||row.reference;
       const detail=salary?'salary-detail':'bill-detail';
-      const shareLabel=!salary&&!row.voided_at ? `Share bill ${row.reference} for ${party} on WhatsApp` : '';
       return `<tr ${outgoingRowData(row,party+' '+reference)}>
         <th scope="row">
           ${outgoingButton(detail,row.id,safe(party),'money-source-link')}
           <small>${safe(reference)}${salary?'':' · '+safe(row.kind)}</small>
           <small class="outgoing-mobile-status">${row.voided_at?'Voided':row.balance===0?'Paid':row.overdue?'Overdue':row.paid?'Part paid':'Unpaid'}</small>
-          ${shareLabel ? outgoingButton('bill-share',row.id,'WhatsApp','text-button bill-share-mobile',shareLabel) : ''}
         </th>
         <td>${safe(row.due_date)}</td><td class="numeric">${money(row.amount)}</td>
         <td class="numeric">${money(salary?row.advance_applied:row.paid)}</td>
         <td class="numeric"><strong>${money(row.balance)}</strong></td><td>${outgoingStatus(row)}</td>
         <td><div class="outgoing-row-actions">
           ${outgoingButton(detail,row.id,row.balance?'Pay / details':'Details')}
-          ${shareLabel ? outgoingButton('bill-share',row.id,'WhatsApp','text-button',shareLabel) : ''}
         </div></td>
       </tr>`;
     }).join('');
@@ -219,12 +216,19 @@ function outgoingDetail(kind,row,model=outgoingData){
   const entry=kind==='entry';const related=entry?[]:model.entries.filter(e=>e[kind==='salary'?'salary_id':'bill_id']===row.id);
   const actions = `<div class="outgoing-detail-actions">
     ${!entry&&row.balance ? outgoingButton(kind+'-pay',row.id,'Record payment','primary') : ''}
-    ${kind==='bill' ? outgoingButton('bill-share',row.id,'Share on WhatsApp','secondary') : ''}
+    ${kind==='bill' ? outgoingButton('bill-share',row.id,'Share on WhatsApp','secondary') + pdfButton('Bill') : ''}
     ${outgoingButton(kind+'-void',row.id,'Void this record','text-button money-danger')}
   </div>`;
   moneyDialog(entry?outgoingLabels[row.kind]:kind==='salary'?'Salary details':'Bill details',`<div class="money-account-balance"><span>${safe(outgoingParty(row,model))} · ${safe(row.period||row.reference)}</span><strong>${money(entry?row.amount:row.balance)}</strong>${entry?moneyBadge(row.voided_at?'Voided':'Recorded'):outgoingStatus(row)}</div><dl class="money-entry-details">${(entry?[['Payment date',row.paid_on],['Method',row.method],['Reference',row.reference]]:[['Original amount',money(row.amount)],...(kind==='salary'?[['Advance recovered',money(row.advance_applied)],['Net salary',money(row.net)]]:[['Bill date',row.bill_date],['Bill type',row.kind]]),['Paid',money(row.paid)],['Payment due',row.due_date]]).concat([['Note',row.note||'—'],['Recorded at',timestamp(row.created_at)],['Recorded by',row.actor]]).map(([k,v])=>`<div><dt>${k}</dt><dd>${safe(v)}</dd></div>`).join('')}</dl>
   ${row.voided_at?`<div class="money-void-note"><strong>Void reason</strong><p>${safe(row.void_reason)}</p><small>${safe(timestamp(row.voided_at))} · ${safe(row.void_actor)}</small></div>`:actions}
   ${related.length?`<h3>Payment history</h3><ul class="outgoing-history">${related.map(e=>`<li>${outgoingButton('entry-detail',e.id,safe(e.reference))}<span>${money(e.amount)} · ${e.voided_at?'Voided':safe(e.paid_on)}</span></li>`).join('')}</ul>`:''}`,true);
+  if (kind === 'bill' && !row.voided_at) bindPdf(() => ({
+    title: 'Supplier bill summary', party: row.payee,
+    detail: [row.reference,row.bill_date,'Due ' + (row.due_date || '—')].join('   ·   '),
+    totals: [['Bill amount',row.amount],['Paid',row.paid],['Outstanding',row.balance]],
+    columns: ['Payment date','Method','Amount'],
+    rows: related.filter(e => !e.voided_at).map(e => [e.paid_on,e.method,money(e.amount)])
+  }));
   bindOutgoingActions(document.querySelector('#money-dialog'),model);
 }
 function bindOutgoingActions(scope=document,d=outgoingData){scope.querySelectorAll('[data-action]').forEach(button=>button.addEventListener('click',()=>{

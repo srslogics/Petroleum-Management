@@ -1,5 +1,6 @@
-"""Run station automations from a host scheduler; never sends messages or transfers funds."""
+"""Run station automations from a host scheduler; optionally deliver configured WhatsApp templates."""
 import argparse
+import whatsapp
 import os
 from pathlib import Path
 from contextlib import closing
@@ -16,6 +17,7 @@ def run_once(database, env):
         users=[dict(r) for r in db.execute("SELECT MIN(id) AS id,station_id,role FROM users WHERE role='owner' GROUP BY station_id")]
         for user in users:
             result=Automation(db,user,now=now,fail=fail,number=number,note=note,business_state=business_state,daily_report=daily_owner_report,env=env).run()
+            whatsapp.dispatch(db, user["station_id"], env, now(), daily_owner_report, business_state)
             results.append(dict(station_id=user['station_id'],**result))
     return results
 

@@ -226,7 +226,6 @@ function shell(content, view = "home") {
         <header class="workspace-header"><div class="header-inner">
           <div class="header-station"><strong>${safe(session.station)}</strong><small>${safe(session.station_code)}</small></div>
           <div class="account"><span class="account-avatar" aria-hidden="true">${safe(session.name.slice(0, 1))}</span><span class="account-name">${safe(session.name)}</span>
-            ${role === "owner" ? '<button id="whatsapp-compose" class="text-button" type="button">WhatsApp</button>' : ""}
             ${managerLanguagePicker()}
             <button id="station-notifications" class="text-button station-notifications" type="button" aria-label="Notifications"
               title="Notifications" aria-haspopup="dialog">${navigationIcon("notifications")}<span id="item-alert-count" aria-hidden="true" hidden></span></button>
@@ -274,7 +273,6 @@ function shell(content, view = "home") {
       setMore(false);
       more.focus();
     });
-    listen("whatsapp-compose", () => openWhatsAppComposer());
     listen("settings", openSettings);
     listen("daily-report", openDailyReport);
     listen("team", openTeam);
