@@ -265,3 +265,60 @@
 .station-bill > div { min-width: 0; flex: 1 1 12rem; }
 .station-bill-name { display: block; overflow-wrap: anywhere; }
 .station-bill-open { display: inline-flex; align-items: center; min-height: 44px; font-weight: var(--weight-semibold); }
+
+.nav-short { display: none; }
+@media screen and (max-width: 760px) {
+  html:has(.app-shell) { scroll-padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
+  .app-shell { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
+  .workspace-sidebar { padding-block: 6px; }
+  .app-shell .workspace-sidebar .app-nav {
+    position: fixed;
+    z-index: 6;
+    inset: auto 0 0;
+    margin: 0;
+    padding: 5px 4px calc(5px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+    background: var(--paper);
+    box-shadow: 0 -4px 16px var(--shadow-color);
+    gap: 0;
+  }
+  .manager-shell .workspace-sidebar .app-nav { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .manager-shell .workspace-sidebar .nav-button {
+    padding-inline: 1px;
+    justify-content: center;
+    overflow-wrap: anywhere;
+  }
+  .app-shell .workspace-sidebar .nav-button span { font-size: 12px; line-height: 1.3; }
+  .app-shell .workspace-sidebar .nav-button .icon { width: 20px; height: 20px; }
+  .app-shell .app-nav .nav-long { display: none; }
+  .app-shell .app-nav .nav-short { display: inline; }
+  .app-nav .nav-button[aria-busy="true"]::after { display: none; }
+  .owner-shell #owner-nav-more {
+    position: absolute;
+    bottom: 100%;
+    inset-inline: 0;
+    max-height: calc(100dvh - 100px - env(safe-area-inset-bottom));
+    overflow: auto;
+    overscroll-behavior: contain;
+    background: var(--paper);
+    box-shadow: 0 -8px 25px var(--shadow-color);
+    border-radius: 16px 16px 0 0;
+  }
+  .owner-shell #owner-nav-more .nav-button span { font-size: var(--text-small); }
+}
+
+.day-selector {
+  display: grid;
+  grid-template-columns: 44px minmax(0,1fr) 44px;
+  gap: 4px;
+  margin-top: 4px;
+}
+.workspace-body .date-control .day-selector input { margin: 0; width: 100%; min-width: 0; padding-inline: 6px; }
+.day-selector .secondary { min-height: 44px; padding: 0; }
+.day-selector #previous-day .icon { transform: rotate(180deg); }
+.workspace-body .report-controls .date-control { flex: 0 1 256px; min-width: min(240px,100%); }
+#past-shift-date .date-control { min-width: 0; width: min(100%, 270px); }
+@media (max-width: 760px) {
+  .workspace-body .report-controls .date-control { flex-grow: 1; }
+  .workspace-body .report-controls > button { flex-grow: 1; }
+}

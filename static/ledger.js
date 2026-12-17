@@ -24,11 +24,8 @@ function ledgerWorkspace(active, actions, body) {
     </div>
     <nav class="ledger-tools" aria-label="Money tools">
       ${active !== 'parties' ? '<button id="ledger-back" type="button" class="text-button">← Party ledger</button>' : ''}
-      <details>
-        <summary>Money tools</summary>
-        <div class="ledger-tool-links">${ledgerTools.map(([key, label]) => `<button id="ledger-tool-${key}"
+      <div class="ledger-tool-links">${ledgerTools.map(([key, label]) => `<button id="ledger-tool-${key}"
           class="secondary" type="button"${key === active ? ' aria-current="page"' : ''}>${label}</button>`).join('')}</div>
-      </details>
     </nav>
     ${body}`;
 }

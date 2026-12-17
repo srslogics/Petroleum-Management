@@ -17,7 +17,6 @@ test('Payroll and Payables support staff, advances, salaries, bills, partial pay
   const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('requestfailed',r=>{if(['script','stylesheet','font'].includes(r.resourceType()))errors.push(r.url());});
   const login=await context.request.post(origin+'/api/owner/login',{data:{email:'owner@demo.local',password:'OwnerDemo123!'}});assert.equal(login.status(),200);
   const openPayments = async () => {
-    await page.getByRole('navigation',{name:'Money tools'}).getByText('Money tools',{exact:true}).click();
     await page.getByRole('button',{name:'To pay',exact:true}).click();
     await page.getByRole('heading',{name:'To pay',exact:true,level:1}).waitFor();
   };
