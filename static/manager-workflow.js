@@ -342,6 +342,12 @@ function bindCancelShift(active, draft) {
       <p>Only cancel an unused shift. The nozzles will be released and the owner will see your reason.</p>
       <form id="cancel-shift-form" class="money-form">
         <label>Reason for cancellation<textarea name="reason" rows="3" maxlength="500" required></textarea></label>
+        <div id="cancel-draft-warning" hidden>
+          <p class="discrepancy">The owner will see these draft entries. They will be excluded from sales and payments.</p>
+          <div class="auto-import-choices"><label><input type="checkbox" name="mistake">
+            <span>I entered these details by mistake. No fuel was sold and no payments were taken.</span>
+          </label></div>
+        </div>
         ${errorbox}
         <div class="manager-page-actions">
           <button type="button" class="secondary" id="keep-shift">Keep shift</button>
@@ -349,6 +355,7 @@ function bindCancelShift(active, draft) {
         </div>
       </form>`);
     listen("keep-shift", () => dialog.close());
+    let reviewedVersion;
     bindForm("cancel-shift-form", async form => {
       const reason = form.elements.reason.value.trim();
       if (!reason) throw Error("Enter a reason for cancelling the shift.");
@@ -363,9 +370,21 @@ function bindCancelShift(active, draft) {
         if (local || readTillDraft(active)) throw Error("Resume the shift to check unsaved entries first.");
       }
       if (!form.isConnected || !dialog.open) return;
-      await api("/shifts/" + active.id + "/cancel", {
-        reason, draft_version: draft ? draft.version() : active.draft?.version ?? 0,
+      const version = draft ? draft.version() : active.draft?.version ?? 0;
+      const mistake = form.elements.mistake;
+      const result = await api("/shifts/" + active.id + "/cancel", {
+        reason, draft_version: version, check_draft: true,
+        confirm_mistake: mistake.checked && reviewedVersion === version,
       });
+      if (result.needs_confirmation) {
+        reviewedVersion = version;
+        form.querySelector("#cancel-draft-warning").hidden = false;
+        mistake.checked = false;
+        mistake.required = true;
+        mistake.focus();
+        return;
+      }
+      if (!result.cancelled) throw Error("Refresh the shift and try again.");
       draft?.finish();
       clearTillDraft(active);
       try { sessionStorage.removeItem(key + ":step"); } catch {}

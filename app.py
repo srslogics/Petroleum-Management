@@ -1159,6 +1159,35 @@ def submit_shift(db, user, shift_id, body, *, revision=False, from_draft=False, 
         return result
 
 
+def cancellation_entries(opening, data):
+    """Keep draft figures separate from posted sales, including incomplete inputs."""
+    meters = {"closing_" + str(n["id"]): n for n in opening["nozzles"]}
+    labels = {"counted": "Cash counted", "upi": "UPI", "card": "Card", "expenses": "Till expenses",
+              "hp_pay": "HP Pay", "dt_plus": "DT Plus"}
+    rows = []
+    for key, value in data.get("values", {}).items():
+        if not value or key in ("shift_note", "expense_note"):
+            continue
+        meter = meters.get(key)
+        try:
+            amount = Decimal(value)
+            baseline = meter["opening"] if meter else 0
+            if amount.is_finite() and baseline is not None and amount == Decimal(baseline).scaleb(-3):
+                continue
+        except (InvalidOperation, ValueError):
+            pass
+        if meter:
+            rows.append((meter["code"] + " closing (L)", value))
+        else:
+            rows.append((labels.get(key, key.replace("_", " ").capitalize()), value))
+    for category, entries in data.get("entries", {}).items():
+        for entry in entries:
+            detail = " · ".join(str(v) for v in entry.values() if v)
+            if detail:
+                rows.append((category.capitalize(), detail))
+    return rows
+
+
 def cancel_personal_shift(db, user, shift_id, body):
     sid, manager = user["station_id"], user["id"]
     reason = required_note(body.get("reason"), "a reason for cancelling the shift", 500)
@@ -1179,25 +1208,19 @@ def cancel_personal_shift(db, user, shift_id, body):
         if type(body.get("draft_version")) is not int or body["draft_version"] != saved["version"]:
             fail("The entries changed. Refresh the shift and check again.", 409)
         data = saved["data"] or {}
-        readings = {"closing_" + str(n["id"]): n["opening"] for n in opening["nozzles"]}
-        activity = "This shift has recorded activity. Review the entries or contact the owner."
-        for key, value in data.get("values", {}).items():
-            if not value or key in ("shift_note", "expense_note"):
-                continue
-            try:
-                amount = Decimal(value)
-                if not amount.is_finite() or amount != Decimal(readings.get(key, 0)).scaleb(-3):
-                    fail(activity, 409)
-            except (InvalidOperation, ValueError):
-                fail(activity, 409)
         tills = load_tills(db, shift_id)
-        if (any(data.get("entries", {}).values()) or len(tills) != 1
-                or any(t["closed_at"] or t["cash"] or t["expenses"] or t["counted"] or any(t["entries"].values())
-                       for t in tills)
-                or db.execute(*pending_credit_query(sid, shift_id)).fetchone()
-                or db.execute("""SELECT 1 FROM automation_imports WHERE station_id = ?
-                                 AND matched_type = 'shift' AND matched_id = ?""", (sid, str(shift_id))).fetchone()):
-            fail(activity, 409)
+        if (len(tills) != 1 or any(t["closed_at"] or t["cash"] or t["expenses"] or t["counted"]
+                                   or any(t["entries"].values()) for t in tills)):
+            fail("This till has saved activity. Review it with the owner before cancelling.", 409)
+        if db.execute(*pending_credit_query(sid, shift_id)).fetchone():
+            fail("Ask the owner to review pending credit before cancelling this shift.", 409)
+        if db.execute("""SELECT 1 FROM automation_imports WHERE station_id = ?
+                         AND matched_type = 'shift' AND matched_id = ?""", (sid, str(shift_id))).fetchone():
+            fail("This shift has imported records. Review them with the owner.", 409)
+        if cancellation_entries(opening, data) and body.get("confirm_mistake") is not True:
+            if body.get("check_draft") is True:
+                return {"cancelled": False, "needs_confirmation": True}
+            fail("Confirm that the draft entries were made by mistake.", 409)
         db.execute("INSERT INTO shift_cancellations (shift_id, cancelled_by, cancelled_at, reason) VALUES (?, ?, ?, ?)",
                    (shift_id, manager, now(), reason))
         return {"cancelled": True}
@@ -2105,8 +2128,9 @@ def business_state(db, sid, *, in_write=False, results=None):
 def operations_state(db, sid):
     cancelled, shifts, tills, tanks, corrections, fuels, petrol, diesel = read_snapshot(db, [
         ("""SELECT s.id, s.business_date, s.opened_at, u.name AS manager, c.cancelled_at, c.reason,
-                   json_extract(s.opening_json, '$.shift_slot') AS shift_slot
+                   json_extract(s.opening_json, '$.shift_slot') AS shift_slot, s.opening_json, d.data_json
             FROM shift_cancellations c JOIN shifts s ON s.id = c.shift_id JOIN users u ON u.id = c.cancelled_by
+            LEFT JOIN manager_shift_drafts d ON d.shift_id = s.id AND d.station_id = s.station_id
             WHERE s.station_id = ? ORDER BY c.cancelled_at DESC, s.id DESC""", (sid,)),
         ("""SELECT s.*, u.name AS opener FROM uncancelled_shifts s JOIN users u ON u.id = s.opened_by
             WHERE s.station_id = ? AND s.submitted_at IS NULL ORDER BY s.id""", (sid,)),
@@ -2128,7 +2152,13 @@ def operations_state(db, sid):
         by_shift[till["shift_id"]].append({"manager": till["manager"], "closed": till["closed_at"] is not None,
                                          "finished": bool(till["finished"])})
     pending = [active_shift_summary(row) | {"till_status": by_shift[row["id"]]} for row in shifts]
-    return {"active": pending[0] if pending else None, "pending_shifts": pending, "cancelled_shifts": list(map(dict, cancelled)),
+    history = []
+    for record in cancelled:
+        item = dict(record)
+        item["draft_entries"] = cancellation_entries(json.loads(item.pop("opening_json")),
+                                                     json.loads(item.pop("data_json") or "{}"))
+        history.append(item)
+    return {"active": pending[0] if pending else None, "pending_shifts": pending, "cancelled_shifts": history,
             "tanks": {row["fuel"]: dict(row) for row in tanks}, "stock": stock,
             "corrections": list(map(dict, corrections))}
 

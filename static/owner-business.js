@@ -169,8 +169,12 @@ function showOperations(data) {
       <h2 id="cancelled-shifts-title">Cancelled shifts</h2>
       <div class="record-list">${data.cancelled_shifts.map(item => `<details class="business-record">
         <summary><span><strong>${businessDay(item.business_date)} · Shift ${item.shift_slot}</strong>
-          <small>${safe(item.manager)} · Record #${item.id}</small></span></summary>
+          <small>${safe(item.manager)} · Record #${item.id}</small>
+          ${item.draft_entries?.length ? '<small class="discrepancy">Cancelled with draft entries</small>' : ""}</span></summary>
         <div class="record-body"><p translate="no">${safe(item.reason)}</p>
+          ${item.draft_entries?.length ? `<p>Draft entries excluded from totals</p>
+            <dl class="key-values">${item.draft_entries.map(([label,value]) =>
+              `<div><dt>${safe(label)}</dt><dd>${safe(value)}</dd></div>`).join("")}</dl>` : ""}
           <p class="quiet">Opened ${timestamp(item.opened_at)} · Cancelled ${timestamp(item.cancelled_at)}</p>
         </div></details>`).join("")}</div>
     </section>` : ""}
