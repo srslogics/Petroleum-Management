@@ -10,6 +10,16 @@ function entryRow(category, paymentMethods) {
   const select = (label, field, choices) => `<label>${label}<select data-field="${field}">${choices.map(([value, text]) =>
     `<option value="${value}">${text}</option>`).join("")}</select></label>`;
   const text = (label, field, required = false) => `<label>${label}<input data-field="${field}" maxlength="150" ${required ? "required" : ""}></label>`;
+  if (category === "credits") return `<fieldset class="manager-entry" data-entry="credits">
+    <legend>Credit sale</legend>
+    <div class="field-grid">
+      ${text("Customer name", "party", true)}
+      <label>Credit amount (₹)<input data-field="amount" type="number" inputmode="decimal" min="0.01" max="1000000000" step="0.01" required></label>
+      ${text("Sale reference (optional)", "reference")}
+      ${text("Notes", "note")}
+    </div>
+    <button type="button" class="text-button" data-remove-entry>Remove entry</button>
+  </fieldset>`;
   const partyLabel = category === "deliveries" ? "Supplier / tanker" : category === "payments" ? "Customer / account" : "Paid to";
   const partyField = role === "owner" ? contactNameField(partyLabel, "party", "", {entry: true, required: false})
     : category === "payments" ? "" : text(partyLabel, "party");
@@ -30,7 +40,9 @@ function entryRow(category, paymentMethods) {
 }
 
 function collectEntries(form) {
-  return Object.fromEntries(["payments", "deliveries", "expenses"].map(category =>
+  const categories = ["payments", "deliveries", "expenses"];
+  if (form.querySelector('[data-entry-list="credits"]')) categories.push("credits");
+  return Object.fromEntries(categories.map(category =>
     [category, [...form.querySelectorAll(`[data-entry="${category}"]`)].map(row =>
       Object.fromEntries([...row.querySelectorAll("[data-field]")].map(input => [input.dataset.field, input.value.trim()]))
     )]
@@ -62,6 +74,7 @@ function bindManagerEntries(form, active, {paymentMethods, preview = () => updat
   };
   form.syncEntries = sync;
   form.resetEntryTotals = category => {
+    if (category === "credits") return;
     const names = category === "payments" ? Object.keys(methodNames)
       : category === "deliveries" ? fuelNames.map(fuel => "delivery_" + fuel) : ["expenses"];
     for (const name of names) {

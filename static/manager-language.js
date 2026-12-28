@@ -2,6 +2,14 @@
 
 // Each line is English | Hindi | Marathi. Form values and saved records stay unchanged.
 const managerPhrases = `
+Add credit sale|उधार बिक्री जोड़ें|उधारीची विक्री जोडा
+Credit sale|उधार बिक्री|उधारीची विक्री
+Customer name|ग्राहक का नाम|ग्राहकाचे नाव
+Credit amount (₹)|उधार राशि (₹)|उधारीची रक्कम (₹)
+Sale reference (optional)|बिक्री का संदर्भ (वैकल्पिक)|विक्रीचा संदर्भ (ऐच्छिक)
+Credit|उधार|उधारी
+Enter any cash expenses, then count the cash in your till.|खर्च दर्ज करें, फिर नकद गिनें।|खर्च नोंदवा, मग रोख मोजा.
+Count the cash in your till.|कैश बॉक्स में नकद गिनें।|कॅश बॉक्समधील रोख मोजा.
 Cancel shift|शिफ्ट रद्द करें|शिफ्ट रद्द करा
 Only cancel an unused shift. The nozzles will be released and the owner will see your reason.|सिर्फ बिना काम वाली शिफ्ट रद्द करें। नोज़ल फिर से उपलब्ध होंगे और मालिक को कारण दिखेगा।|फक्त काम सुरू न केलेली शिफ्ट रद्द करा. नोजल पुन्हा उपलब्ध होतील आणि मालकाला कारण दिसेल.
 Reason for cancellation|रद्द करने का कारण|रद्द करण्याचे कारण

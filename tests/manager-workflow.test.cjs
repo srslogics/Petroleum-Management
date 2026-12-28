@@ -309,14 +309,14 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await page.getByRole('checkbox', {name:'M2-N1 · MS (Petrol)', exact:true}).check();
   await page.getByRole('button', {name:'Enter opening readings', exact:true}).click();
   assert.ok(!await page.locator('[name="opening_4"]').isVisible());
-  await page.getByRole('button', {name:'Enter opening cash', exact:true}).click();
+  await page.getByRole('button', {name:'Join open shift', exact:true}).click();
   assert.equal(await page.locator('[name="opening_3"]').evaluate(input => input === document.activeElement), true);
   await page.locator('[name="opening_3"]').fill('700.25');
   await page.getByRole('button', {name:'Back', exact:true}).click();
   await page.getByRole('button', {name:'Enter opening readings', exact:true}).click();
   assert.equal(await page.locator('[name="opening_3"]').inputValue(), '700.25');
-  await page.getByRole('button', {name:'Enter opening cash', exact:true}).click();
-  assert.equal(await page.getByLabel('Opening cash in your till (₹)', {exact:true}).inputValue(), '100');
+
+  assert.equal(await page.locator('[name=opening_cash]').count(), 0);
   await page.getByRole('button', {name:'Join open shift', exact:true}).click();
   await page.getByRole('heading', {name:'Shift entries', exact:true}).waitFor();
   await page.getByText(/^Shift 3 · 8 pm to 8 am/).waitFor();
@@ -348,8 +348,8 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await second.getByRole('heading', {name:'सुरुवातीची मीटर रीडिंग', exact:true}).waitFor();
   assert.equal(await second.locator('[name="opening_4"]').inputValue(), '800.5');
   await language.selectOption('en');
-  await second.getByRole('button', {name:'Enter opening cash', exact:true}).click();
-  assert.equal(await second.getByLabel('Opening cash in your till (₹)', {exact:true}).inputValue(), '200');
+
+  assert.equal(await second.locator('[name=opening_cash]').count(), 0);
   await second.getByRole('button', {name:'Join open shift', exact:true}).click();
   await second.getByRole('heading', {name:'Shift entries', exact:true}).waitFor();
   await managerPage(second, 'till');
@@ -422,8 +422,8 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
     await tab.getByRole('button', {name:'My till', exact:true}).click();
   }));
   assert.equal(await review.getByLabel('Cash from customers (₹)', {exact:true}).count(), 0);
-  assert.equal(await review.getByLabel('Opening cash (₹)', {exact:true}).inputValue(), '100');
-  await review.getByRole('button', {name:'Next', exact:true}).click();
+  assert.equal(await review.locator('[name=opening_cash]').count(), 0);
+
   await review.getByLabel('Till expenses (₹)', {exact:true}).fill('50');
   await review.getByRole('button', {name:'Next', exact:true}).click();
   await review.getByRole('button', {name:'Count notes and coins'}).click();
@@ -434,7 +434,7 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   assert.equal(await review.getByLabel('Cash counted at the end (₹)', {exact:true}).inputValue(), '545.00');
   assert.equal(await review.getByText('Expected cash', {exact:true}).count(), 0);
   assert.equal(await review.getByText('Difference', {exact:true}).count(), 0);
-  await secondTill.getByRole('button', {name:'Next', exact:true}).click();
+
   assert.equal(await secondTill.getByLabel('Till expenses (₹)', {exact:true}).inputValue(), '10.00');
   await secondTill.getByRole('button', {name:'Next', exact:true}).click();
   await secondTill.getByLabel('Cash counted at the end (₹)', {exact:true}).fill('445');
@@ -448,7 +448,7 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await resumeShift(second);
   await second.getByRole('button', {name:'My till', exact:true}).click();
   await secondTill.getByText('Unsaved entries restored from this tab.', {exact:true}).waitFor();
-  await secondTill.getByRole('button', {name:'Next', exact:true}).click();
+
   await secondTill.getByRole('button', {name:'Next', exact:true}).click();
   assert.equal(await secondTill.getByLabel('Cash counted at the end (₹)', {exact:true}).inputValue(), '445');
   await Promise.all([review, secondTill].map(drawer => drawer.getByRole('button', {name:'Close till', exact:true}).click()));
@@ -522,6 +522,10 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await owner.getByRole('button', {name:'Daily report', exact:true}).click();
   const secondShiftPanel = owner.locator('#daily-shift-2');
   const secondShiftSummary = secondShiftPanel.locator('summary').first();
+  await secondShiftSummary.waitFor({state:'attached'});
+  // Two submissions can share a time slot, depending on the station clock.
+  const slot = owner.locator('details[id^="slot-"]:not([open])').filter({has:secondShiftPanel});
+  if (await slot.count()) await slot.locator(':scope > summary').click();
   await secondShiftSummary.waitFor();
   const dayPayments = owner.locator('#day-reconciliation');
   assert.equal(await dayPayments.getAttribute('open'), null);
@@ -619,7 +623,7 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
     await tab.getByRole('button', {name:'Refresh readings', exact:true}).click();
     await tab.getByText('Latest opening readings loaded.', {exact:true}).waitFor();
     assert.equal(await reading.inputValue(), opening);
-    assert.ok(await tab.locator('[name=opening_cash]').isVisible());
+    assert.equal(await tab.locator('[name=opening_cash]').count(), 0);
     await tab.getByRole('button', {name:'Open shift', exact:true}).click();
     await tab.getByRole('heading', {name:'Shift entries', exact:true}).waitFor();
   }
@@ -639,12 +643,16 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await page.getByText('Step 2 of 3').waitFor();
   await page.getByLabel('UPI collected (₹)').fill('200');
   await page.getByLabel('Till expenses (₹)').fill('12');
+  await page.getByRole('button', {name:'Add credit sale'}).click();
+  await page.getByLabel('Customer name').fill('Test Fleet');
+  await page.getByLabel('Credit amount (₹)').fill('100.50');
   await advance.click();
   assert.ok(await page.locator('[name=counted]').isVisible());
   await page.getByLabel('Cash counted at the end (₹)').fill('0');
   await advance.click();
   await page.getByText('Step 3 of 3').waitFor();
   await page.locator('#personal-summary').getByText('₹200.00').waitFor();
+  await page.locator('#personal-summary').getByText('₹100.50').waitFor();
   await page.locator('#manager-step-back').click();
   await page.getByLabel('Cash counted at the end (₹)').fill('50');
   await advance.click();
@@ -653,11 +661,14 @@ test('Manager entry drafts, simple totals, cash counter and final submission wor
   await staleTab.goto(origin + '/manager');
   await resumeShift(staleTab);
   assert.equal(await staleTab.locator('[name=counted]').inputValue(),'50');
+  assert.equal(await staleTab.getByLabel('Customer name').inputValue(), 'Test Fleet');
   await page.getByRole('button', {name:'Submit shift', exact:true}).click();
   await page.getByRole('heading', {name:'Choose your shift', exact:true}).waitFor();
   await staleTab.evaluate(() => window.dispatchEvent(new Event('focus')));
   await staleTab.getByRole('heading', {name:'Choose your shift', exact:true}).waitFor();
   await staleTab.close();
+  const pending = await (await ownerContext.request.get(origin + '/api/owner/business/money')).json();
+  assert.ok(pending.pending_credits.some(row => row.party === 'Test Fleet' && row.amount === 10050));
   await openPersonalShift(page, 'M1 · Machine 1', 'M1-N1 · MS (Petrol)', '2', '126.25');
   await page.getByText('Opening 126.25 L', {exact:false}).waitFor();
   const cancelShift = page.getByRole('button', {name:'Cancel shift',exact:true});

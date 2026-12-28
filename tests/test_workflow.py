@@ -648,6 +648,36 @@ class WorkflowTest(unittest.TestCase):
             self.assertEqual([p["text"] for p in template["components"][0]["parameters"]][-3:],
                              [f"₹{result['sales']/100:.2f}", "5.000 L", "0.000 L"])
 
+    def test_personal_credit_is_handed_to_owner_once_and_kept_out_of_cash(self):
+        self.login()
+        shift = self.expect(200, "/api/manager/shift", {"independent": True, "nozzle_ids": [1],
+                            "openings": {"1": 100}})
+        root = f"/api/manager/shifts/{shift['id']}"
+        owner = root.replace("/manager/", "/owner/")
+        till = self.expect(200, root + "/tills")["mine"]
+        self.assertEqual(till["opening_cash"], 0)
+        finish = {"action": "finish", "draft_version": 1, "till_version": till["version"]}
+        sales = [{"party": "Fleet A", "amount": "100.50"}, {"party": "", "amount": "25"}]
+        data = {"values": {"closing_1": "105", "counted": "50", "upi": "200"},
+                "entries": {"credits": sales}}
+        self.expect(200, root + "/draft", {"version": 0, "data": data})
+        self.expect(400, root + "/finish-work", finish)
+        money = "/api/owner/business/money"
+        self.assertEqual(self.expect(200, money)["pending_credits"], [])
+        sales[1]["party"] = "Fleet B"
+        self.expect(200, root + "/draft", {"version": 1, "data": data})
+        for _ in range(2):
+            self.expect(200, root + "/finish-work", finish | {"draft_version": 2})
+        self.assertEqual(len(self.expect(200, money)["pending_credits"]), 2)
+        meters = self.expect(200, owner + "/meters")
+        report = self.expect(200, owner + "/close-from-draft", {
+            "draft_version": meters["version"], "till_revision": meters["till_revision"]})
+        self.assertEqual(report["collections"]["cash"], 5000)
+        self.assertEqual(report["collections"]["credit"], 12550)
+        daily = self.expect(200, "/api/owner/daily-report")
+        self.assertEqual((daily["receipts"], daily["payments"]["credit"]), (25000, 12550))
+        self.assertEqual(sorted(c["balance"] for c in self.expect(200, money)["customers"]), [2500, 10050])
+
     def test_personal_shift_submits_till_and_readings_together(self):
         self.login()
         shift = self.expect(200, "/api/manager/shift", {"independent": True, "nozzle_ids": [1],

@@ -91,9 +91,10 @@ function mergeManagerDraft(base, local, remote) {
   const remaining = new Set(Object.keys(base.values));
   const groups = [
     {names: ["upi", "card"], category: "payments"},
+    {names: [], category: "credits"},
     {names: ["expenses"], category: "expenses"},
     {names: ["delivery_Petrol", "delivery_Diesel"], category: "deliveries"},
-  ].filter(({category}) => [base, local, remote].some(data => data.entries[category].length));
+  ].filter(({category}) => [base, local, remote].some(data => data.entries[category]?.length));
   groups.forEach(({names}) => names.forEach(name => remaining.delete(name)));
   for (const name of remaining) groups.push({names: [name]});
   for (const {names, category} of groups) {
@@ -113,7 +114,7 @@ function restoreManagerDraft(form, data) {
   for (const [name, value] of Object.entries(data.values)) {
     if (form.elements[name] && form.elements[name].value !== value) form.elements[name].value = value;
   }
-  for (const category of ["payments", "deliveries", "expenses"]) {
+  for (const category of Object.keys(current)) {
     const list = form.querySelector(`[data-entry-list="${category}"]`);
     const rows = data.entries?.[category] || [];
     if (!list || sameDraftEntries(rows, current[category])) continue;
@@ -296,6 +297,10 @@ function personalPayments() {
       ${Object.entries({...managerMethods, ...fleetMethods}).filter(([key]) => key !== "cash")
         .map(([key,label]) => numberField(label + " collected (₹)",key)).join("")}
     </div>
+    <div>
+      <button type="button" class="secondary" data-add-entry="credits">Add credit sale</button>
+      <div data-entry-list="credits"></div>
+    </div>
     <button id="manager-count-cash" type="button" class="text-button">Count notes and coins</button>
     <details class="business-record manager-optional"><summary>Payment references (optional)</summary>
       <div class="record-body">${entrySection("payments","Payments","Add UPI or card payments here.")}</div>
@@ -320,7 +325,8 @@ function personalSummary(form, active) {
     <dd>${volume(n.opening)} → ${volume(inputAmount(form,"closing_"+n.id,1000))}</dd></div>`).join("");
   const methods = {counted:"Cash counted at the end", expenses:"Till expenses", upi:"UPI", card:"Card", ...fleetMethods};
   return `<dl class="key-values">${rows}${managerTestingSummary(form)}
-    <div><dt>Opening cash</dt><dd>${money(active.tillState.mine.opening_cash)}</dd></div>
+    ${collectEntries(form).credits.map(sale => `<div><dt><span>Credit</span> · <span translate="no">${safe(sale.party)}</span></dt>
+      <dd>${money(Math.round(Number(sale.amount) * 100))}</dd></div>`).join("")}
     ${Object.entries(methods).map(([key,label]) => `<div><dt>${label}</dt><dd>${money(inputAmount(form,key,100))}</dd></div>`).join("")}
     </dl>${form.elements.shift_note.value ? `<p translate="no">${safe(form.elements.shift_note.value)}</p>` : ""}`;
 }
@@ -412,7 +418,7 @@ async function showManagerEntry(active) {
     <details class="manager-optional business-record"><summary><span>Payment references (optional)</span></summary><div class="record-body"><p class="quiet">You can enter the totals above or list the payments below. If you list payments, the app adds them up for you.</p>${entrySection('payments','Payments',perTill?'Add UPI or card payments here.':'Add cash, UPI or card payments here.')}</div></details></section>
     ${perTill ? `<section id="manager-panel-till" class="card card-flow manager-panel" hidden>
       <h2>Close your till</h2>
-      <p>Check opening cash, enter any cash expenses, then count the cash in your till.</p>
+      <p>Enter any cash expenses, then count the cash in your till.</p>
       <p id="manager-till-status" class="quiet" role="status">Checking tills…</p>
       <button id="manager-my-till" type="button" class="primary">My till</button>
     </section>` : `<section id="manager-panel-expenses" class="card card-flow manager-panel" hidden>
@@ -428,7 +434,7 @@ async function showManagerEntry(active) {
     <section id="manager-panel-review" class="card card-flow manager-panel" hidden>
       <h2>Review and finish</h2><p>Check your entries before finishing the shift.</p>
       <details class="manager-optional business-record"><summary>Station totals</summary><div class="record-body">
-<dl class="key-values"><div><dt>Sales from the meters</dt><dd id="metered">—</dd></div>${fuelNames.map(fuel => `<div><dt>${managerFuelName(fuel)} sold</dt><dd id="manager-litres-${fuel}">—</dd></div>`).join('')}<div><dt>Total payments received</dt><dd id="collections-total">—</dd></div><div><dt>Payments minus sales</dt><dd id="collections-diff">—</dd></div></dl><p class="form-help">The owner records fuel given on credit and checks any difference.</p><dl class="key-values">${perTill ? '<div><dt>Opening cash</dt><dd id="opening-cash">—</dd></div>' : ""}<div><dt>Cash from customers</dt><dd id="cash">—</dd></div><div><dt>Till expenses</dt><dd id="expenses">—</dd></div><div><dt>Cash counted at the end</dt><dd id="counted">—</dd></div></dl></div></details>
+<dl class="key-values"><div><dt>Sales from the meters</dt><dd id="metered">—</dd></div>${fuelNames.map(fuel => `<div><dt>${managerFuelName(fuel)} sold</dt><dd id="manager-litres-${fuel}">—</dd></div>`).join('')}<div><dt>Total payments received</dt><dd id="collections-total">—</dd></div><div><dt>Payments minus sales</dt><dd id="collections-diff">—</dd></div></dl><p class="form-help">The owner records fuel given on credit and checks any difference.</p><dl class="key-values"><div><dt>Cash from customers</dt><dd id="cash">—</dd></div><div><dt>Till expenses</dt><dd id="expenses">—</dd></div><div><dt>Cash counted at the end</dt><dd id="counted">—</dd></div></dl></div></details>
       <button id="manager-review" class="primary" type="submit">${perTill ? "Review my work" : "Review entries"}</button>
     </section>`}
     ${errorbox}
