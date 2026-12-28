@@ -12,6 +12,11 @@ Enter any cash expenses, then count the cash in your till.|खर्च दर�
 Count the cash in your till.|कैश बॉक्स में नकद गिनें।|कॅश बॉक्समधील रोख मोजा.
 Cancel shift|शिफ्ट रद्द करें|शिफ्ट रद्द करा
 Only cancel an unused shift. The nozzles will be released and the owner will see your reason.|सिर्फ बिना काम वाली शिफ्ट रद्द करें। नोज़ल फिर से उपलब्ध होंगे और मालिक को कारण दिखेगा।|फक्त काम सुरू न केलेली शिफ्ट रद्द करा. नोजल पुन्हा उपलब्ध होतील आणि मालकाला कारण दिसेल.
+The owner will see these draft entries. They will be excluded from sales and payments.|मालिक को ये एंट्री दिखेंगी। इन्हें बिक्री और भुगतान में नहीं गिना जाएगा।|मालकाला या नोंदी दिसतील. त्या विक्री आणि देयकांमध्ये मोजल्या जाणार नाहीत.
+I entered these details by mistake. No fuel was sold and no payments were taken.|मैंने ये जानकारी गलती से भरी थी। कोई ईंधन नहीं बेचा और कोई भुगतान नहीं लिया।|मी ही माहिती चुकून भरली. इंधन विकले नाही आणि पैसे घेतले नाहीत.
+This till has saved activity. Review it with the owner before cancelling.|कैश बॉक्स में एंट्री है। रद्द करने से पहले मालिक के साथ जाँचें।|कॅश बॉक्समध्ये नोंदी आहेत. रद्द करण्यापूर्वी मालकासोबत तपासा.
+Ask the owner to review pending credit before cancelling this shift.|शिफ्ट रद्द करने से पहले मालिक से उधार की एंट्री जाँचने को कहें।|शिफ्ट रद्द करण्यापूर्वी मालकाला उधारीच्या नोंदी तपासायला सांगा.
+This shift has imported records. Review them with the owner.|इस शिफ्ट में इम्पोर्ट की गई एंट्री हैं। मालिक के साथ जाँचें।|या शिफ्टमध्ये आयात केलेल्या नोंदी आहेत. मालकासोबत तपासा.
 Reason for cancellation|रद्द करने का कारण|रद्द करण्याचे कारण
 Keep shift|शिफ्ट जारी रखें|शिफ्ट सुरू ठेवा
 Confirm cancellation|रद्द करने की पुष्टि करें|रद्द करण्याची पुष्टी करा

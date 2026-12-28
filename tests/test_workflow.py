@@ -579,6 +579,26 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual((record["id"], record["reason"], record["shift_slot"]), (shift["id"], "Wrong shift", 2))
         self.assertNotEqual(self.expect(200, root, opening)["id"], shift["id"])
 
+    def test_cancel_mistaken_draft_requires_confirmation_and_preserves_audit(self):
+        self.login()
+        shift = self.expect(200, "/api/manager/shift", {"independent": True, "nozzle_ids": [1],
+                            "openings": {"1": 100}})
+        path = f"/api/manager/shifts/{shift['id']}"
+        data = {"values": {"closing_1": "120", "counted": "200"},
+                "entries": {"credits": [{"party": "Mistake", "amount": "123"}]}}
+        self.expect(200, path + "/draft", {"version": 0, "data": data})
+        cancel = {"reason": "Wrong shift", "draft_version": 1, "check_draft": True}
+        self.assertEqual(self.expect(200, path + "/cancel", cancel),
+                         {"cancelled": False, "needs_confirmation": True})
+        self.expect(200, path + "/draft", {"version": 1, "data": data})
+        cancel["confirm_mistake"] = True
+        self.expect(409, path + "/cancel", cancel)
+        self.expect(200, path + "/cancel", cancel | {"draft_version": 2})
+        self.assertIsNone(self.expect(200, "/api/manager/shift?mode=personal")["active"])
+        record, = self.expect(200, "/api/owner/business/operations")["cancelled_shifts"]
+        self.assertIn(["Cash counted", "200"], record["draft_entries"])
+        self.assertEqual(self.expect(200, "/api/owner/business/money")["pending_credits"], [])
+
     def test_cancellation_rejects_sales_payments_and_owner_credit(self):
         self.login()
         shift = self.expect(200, "/api/manager/shift", {"independent": True, "nozzle_ids": [1],
@@ -592,6 +612,8 @@ class WorkflowTest(unittest.TestCase):
             self.expect(200, path + "/draft", {"version": version, "data": {"values": values, "entries": {}}})
             self.expect(409, path + "/cancel", {"reason": "Opened twice", "draft_version": version + 1})
         self.assertEqual(self.expect(200, "/api/manager/shift?mode=personal")["active"]["id"], shift["id"])
+
+        self.expect(409, path + "/cancel", {"reason": "Wrong shift", "draft_version": 6, "confirm_mistake": True})
 
     @patch("whatsapp.urlopen")
     def test_scheduled_whatsapp(self, provider):
