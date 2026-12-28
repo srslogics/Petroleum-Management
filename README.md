@@ -121,9 +121,9 @@ Share `/owner` with the owner and `/manager` with station managers. The root URL
 
 ## Manager shift entries
 
-Start a shift by choosing one of the three shifts, selecting machines and nozzles, then entering manual opening readings and opening cash together. Previous closings are references. Daily petrol and diesel opening stock is shared across shifts and managed on the shift selection screen.
+Start a shift by choosing one of the three shifts, selecting machines and nozzles, then entering manual opening readings. New tills start at zero. Previous closings are references. Daily petrol and diesel opening stock is shared across shifts and managed on the shift selection screen.
 
-To finish, enter closing readings and testing litres, then payments and till expenses. Enter counted cash once. Payment references, expense details and a shift note are optional. Check the summary and choose **Submit shift**. This closes the personal till and sends the readings to the owner in a single transaction. The manager can choose another shift immediately. The owner reconciles the submitted figures in **Operations** before they appear in the Daily report.
+To finish, enter closing readings and testing litres, then payments and till expenses. Enter counted cash once. For fuel sold on credit, choose **Add credit sale** and enter the customer name and amount. Repeat for additional sales. Exclude credit from cash and digital payment totals. Payment references, expense details and a shift note are optional. Check the summary and choose **Submit shift**. This closes the personal till and sends the readings to the owner in a single transaction. The manager can choose another shift immediately. The owner reconciles the submitted figures in **Operations** before they appear in the Daily report.
 
 Drafts save online after a short pause. **More actions → Save now** saves immediately. Wait for the saved status before leaving. Unsaved changes may survive a refresh in the same tab but can be lost if the tab closes. A conflicting edit or failed save prevents submission. Older shared shifts retain their original till workflow until completed.
 
@@ -133,7 +133,7 @@ The owner navigation includes **Money**, **Operations** and **Exceptions** along
 
 ### Customer credit and repayments
 
-In **Ledger → Money tools → To collect**, use **Record fuel credit** while a shift is open. Pending entries can be edited or removed until the manager submits the shift. At submission they appear in the Owner report and create customer balances. Customer names are matched without letter case; owners should consistently use the same account name. Enter the name on the credit sale or choose a saved contact. Open the credit account after submission and choose **Set due date** to update its payment date. Each customer has a transaction statement and CSV download. Outstanding balances past their due date appear in Exceptions.
+In **Ledger → Money tools → To collect**, use **Record fuel credit** while a shift is open. Manager credit sales appear here when the manager submits the shift. Check pending entries before adding more sales. The owner can edit or remove pending entries until reconciliation. Closing the station shift posts each sale to the daily report and customer balance. Customer names are matched without letter case; owners should consistently use the same account name. Enter the name on the credit sale or choose a saved contact. Open the credit account after submission and choose **Set due date** to update its payment date. Each customer has a transaction statement and CSV download. Outstanding balances past their due date appear in Exceptions.
 
 Credit entered only as a shift total remains visibly **unallocated**. Assign that credit to one or more customers in Money, within the remaining balance, using unique allocation references. Allocations do not change the shift's sales or collections.
 

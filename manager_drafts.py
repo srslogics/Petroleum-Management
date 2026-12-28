@@ -87,10 +87,13 @@ def draft_route(db, user, method, route, body, *, fail, note, now, in_transactio
         for nozzle in opening['nozzles']:
             if nozzle['opening'] is None and clean_values.get('closing_' + str(nozzle['id'])):
                 fail(f"Add the opening reading for {nozzle['code']} first.")
-        if not isinstance(entries, dict) or set(entries) - {'payments','deliveries','expenses'}:
+        categories = ["payments", "deliveries", "expenses"]
+        if personal and isinstance(entries, dict) and "credits" in entries:
+            categories.append("credits")
+        if not isinstance(entries, dict) or set(entries) - set(categories):
             fail('Enter valid draft entries.')
         clean_entries = {}
-        for category in ('payments','deliveries','expenses'):
+        for category in categories:
             rows = entries.get(category, [])
             if not isinstance(rows, list) or len(rows) > 100:
                 fail('Enter up to 100 entries in each section.')

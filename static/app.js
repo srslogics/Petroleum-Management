@@ -398,7 +398,7 @@ async function showHome() {
 }
 
 function showManager(state, {
-  openingCash, unsaved = {}, selectedSlot = state.shift_slot,
+  unsaved = {}, selectedSlot = state.shift_slot,
   selectedNozzles = state.active?.my_nozzle_ids || [], startStep = 1,
 } = {}) {
   const active = state.active;
@@ -413,7 +413,7 @@ function showManager(state, {
   const editableIds = new Set(editable.map(nozzle => nozzle.id));
   const openingValue = nozzle => active && nozzle.opening !== null ? decimal(nozzle.opening, 1000) : undefined;
   const afterShift = state.last?.id ?? null;
-  const payment = openingCash ?? (hasTill ? decimal(active.my_till_opening_cash, 100) : "0.00");
+
   let step = canResume ? 1 : startStep;
 
   shell(`${heading("Station operations", canResume ? "My shift" : "Open a shift")}
@@ -477,24 +477,13 @@ function showManager(state, {
         <div class="opening-reading-actions">
           <button id="refresh-opening-readings" class="text-button" type="button">Refresh readings</button>
         </div>
-        ${active ? `<div class="opening-reading-actions">
-          <button id="setup-to-cash" type="button" class="primary">Enter opening cash</button>
-          <button id="setup-back-to-nozzles" type="button" class="secondary">Back</button>
-        </div>
-      </section>
-      <section class="card card-flow" data-setup-step="4" hidden>` : ""}
-        <h2 tabindex="-1">Opening cash</h2>
-        <p>Count the cash already in your till. Enter 0 if it is empty.</p>
-        <div class="manager-setup-cash">
-          ${numberField("Opening cash in your till (₹)", "opening_cash", {required: true, value: payment, readonly: hasTill})}
-        </div>
         <dl class="key-values">
           ${fuelNames.map(fuel => `<div><dt>${managerFuelName(fuel)}</dt><dd>${rates[fuel] ? money(rates[fuel]) + " / L" : "Not set"}</dd></div>`).join("")}
         </dl>
         ${missingRates ? `<div class="inline-warning">${icon("warning")}<div><strong>Waiting for fuel rates</strong><p>Ask the owner to set the selling rates in Station settings before you open the shift.</p></div></div>` : ""}
         <div class="opening-reading-actions">
           <button class="primary" value="start" ${missingRates ? "disabled" : ""}>${active ? "Join open shift" : "Open shift"}</button>
-          <button id="${active ? "setup-back-to-readings" : "setup-back-to-nozzles"}" type="button" class="secondary">Back</button>
+          <button id="setup-back-to-nozzles" type="button" class="secondary">Back</button>
         </div>
       </section>${errorbox}
     </form>`);
@@ -508,7 +497,7 @@ function showManager(state, {
     document.getElementById("manager-opening-stock").hidden = step !== 1;
     const selected = selection();
     const meter = form.querySelector(".step-meter progress");
-    if (meter) updateShiftProgress(meter, step, active ? 4 : 3);
+    if (meter) updateShiftProgress(meter, step, 3);
     form.querySelector(".setup-selection").textContent = selected.size + " selected";
     for (const section of form.querySelectorAll("[data-setup-step]")) {
       section.hidden = Number(section.dataset.setupStep) !== step;
@@ -549,7 +538,7 @@ function showManager(state, {
     }
     const selectedNozzles = currentNozzles.filter(nozzle => !nozzle.in_use && selected.has(nozzle.id)).map(nozzle => nozzle.id);
     showManager(current, {
-      openingCash: form.elements.opening_cash.value, unsaved: pending, selectedNozzles,
+      unsaved: pending, selectedNozzles,
       selectedSlot: Number(form.elements.shift_slot.value),
       startStep: sameShift && (step < 3 || selectedNozzles.length) ? step : 1,
     });
@@ -572,7 +561,7 @@ function showManager(state, {
   listen("setup-back-to-shift", () => redrawStep(1));
   listen("setup-to-readings", () => redrawStep(3));
   listen("setup-back-to-nozzles", () => redrawStep(2));
-  if (active) listen("setup-back-to-readings", () => redrawStep(3));
+
   const readingsValid = () => {
     const selected = selection();
     for (const nozzle of editable.filter(nozzle => selected.has(nozzle.id))) {
@@ -583,23 +572,18 @@ function showManager(state, {
     }
     return true;
   };
-  if (active) listen("setup-to-cash", () => {
-    if (readingsValid()) redrawStep(4);
-  });
   listen("refresh-opening-readings", async () => {
     if (form.getAttribute("aria-busy") === "true") return;
     refreshSetup(await api("/shift?mode=personal"));
     showBusinessNotice("Latest opening readings loaded.");
   });
   bindForm("open-shift", async form => {
-    if (step !== (active ? 4 : 3) || !selection().size || !readingsValid()) return;
+    if (step !== 3 || !selection().size || !readingsValid()) return;
     const selected = selection();
-    if (!form.elements.opening_cash.reportValidity()) return;
     const opening_changes = changes();
     try {
       const values = {
         nozzle_ids: [...selected],
-        opening_cash: form.elements.opening_cash.value,
       };
       const shift = active
         ? await api("/shifts/" + active.id + "/join", {...values, readings: Object.fromEntries(

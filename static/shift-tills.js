@@ -36,7 +36,7 @@ async function refreshManagerTills(active, form) {
   return info;
 }
 
-async function openManagerTill(active, sharedForm, {expense, openingCash} = {}) {
+async function openManagerTill(active, sharedForm, {expense} = {}) {
   const info = await refreshManagerTills(active, sharedForm);
   if (expense) {
     if (!info.mine || info.mine.closed_at) throw Error("Open My till before adding a till expense.");
@@ -48,29 +48,25 @@ async function openManagerTill(active, sharedForm, {expense, openingCash} = {}) 
       throw Error("This expense reference is already in your till.");
     }
   }
-  if (sharedForm.isConnected) showManagerTill(active, sharedForm, info.mine, {expense, openingCash});
+  if (sharedForm.isConnected) showManagerTill(active, sharedForm, info.mine, {expense});
 }
 
-function showManagerTill(active, sharedForm, till, {expense, openingCash}) {
+function showManagerTill(active, sharedForm, till, {expense}) {
   const title = till ? "My till" : "Open your till";
   const closed = Boolean(till?.closed_at);
   const local = readTillDraft(active);
   const sameVersion = Boolean(till && local && local.version === till.version);
-  const amount = name => till?.[name] == null ? (name === "opening_cash" ? openingCash ?? "" : "") : till[name] / 100;
+  const amount = name => till?.[name] == null ? "" : till[name] / 100;
   const field = (key, label, required = false) => numberField(label + " (₹)", key, {
     value: amount(key), required,
   });
   const pages = till && !closed;
   const countLabel = "Cash counted at the end";
   const dataFields = closed ? `<dl class="money-entry-details">${tillMoneyFields
-    .filter(([key]) => ["opening_cash", "expenses", "counted"].includes(key))
+    .filter(([key]) => ["expenses", "counted"].includes(key))
     .map(([key, label]) => `<div><dt>${key === "counted" ? countLabel : label}</dt><dd>${money(till[key])}</dd></div>`).join("")}</dl>` : !till ?
-    field("opening_cash", "Opening cash", true) : `
-    <section data-till-step="opening">
-      <h3 tabindex="-1">Check opening cash</h3>
-      ${field("opening_cash", "Opening cash", true)}
-    </section>
-    <section data-till-step="expenses" hidden>
+    "" : `
+    <section data-till-step="expenses">
       <h3 tabindex="-1">Till expenses</h3>
       <p>Leave this blank if you paid nothing from the till.</p>
       ${field("expenses", "Till expenses")}
@@ -82,7 +78,7 @@ function showManagerTill(active, sharedForm, till, {expense, openingCash}) {
     </section>
     <section data-till-step="count" hidden>
       <h3 tabindex="-1">Count the cash</h3>
-      <p>Count all the cash in your till, including the cash you started with.</p>
+      <p>Count the cash in your till.</p>
       ${field("counted", countLabel)}
       <button type="button" id="manager-count-cash" class="secondary">Count notes and coins</button>
     </section>
@@ -110,7 +106,7 @@ function showManagerTill(active, sharedForm, till, {expense, openingCash}) {
       throw Error("Count the cash in your till and enter the amount. Enter 0 if the till is empty.");
     }
     const response = await api(tillPath(active), {action, version: till?.version,
-      opening_cash: values.opening_cash, cash_from_count: true, expenses: values.expenses, counted: values.counted,
+      opening_cash: (till?.opening_cash ?? 0) / 100, cash_from_count: true, expenses: values.expenses, counted: values.counted,
       expense_note: values.expense_note, entries: Object.fromEntries(
         Object.entries(collectEntries(submitted)).filter(([category]) => category !== "deliveries"))});
     if (action !== "reopen") clearTillDraft(active);
@@ -123,14 +119,14 @@ function showManagerTill(active, sharedForm, till, {expense, openingCash}) {
     if (!window.confirm("Discard the unsaved till entries in this tab? The saved till figures will still be available.")) return;
     clearTillDraft(active);
     showManagerTillStatus(active, sharedForm);
-    showManagerTill(active, sharedForm, till, {openingCash});
+    showManagerTill(active, sharedForm, till, {});
   });
   if (pages) {
     const sections = [...form.querySelectorAll("[data-till-step]")];
     const next = form.querySelector("#manager-till-next");
     const back = form.querySelector("#manager-till-back");
     const close = form.querySelector("#manager-close-till");
-    let current = expense ? 1 : 0;
+    let current = 0;
     const show = (index, focus = true) => {
       current = index;
       for (const [i, section] of sections.entries()) section.hidden = i !== index;
@@ -176,7 +172,7 @@ function showManagerTill(active, sharedForm, till, {expense, openingCash}) {
     if (expense) saveLocally();
     if (local && !sameVersion) listen("restore-till-draft", event => {
       restore(local.values, local.entries);
-      if (local.entries.expenses.length) sections[1].querySelector("details").open = true;
+      if (local.entries.expenses.length) form.querySelector("#manager-till-expense-details").open = true;
       event.currentTarget.hidden = true;
       document.getElementById("till-draft-message").hidden = true;
       saveLocally();

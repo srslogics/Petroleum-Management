@@ -663,10 +663,12 @@ def save_manager_openings(db, user, body):
 def start_shift(db, user, body):
     sid = user["station_id"]
     manual = mapping(body.get("openings", {}), "opening readings")
-    opening_cash = number(body["opening_cash"], 2, "opening cash") if "opening_cash" in body else None
+    independent = body.get("independent") is True
+    opening_cash = None
+    if independent or "opening_cash" in body:
+        opening_cash = number(body.get("opening_cash", 0), 2, "opening cash")
     allow_pending = body.get("allow_pending_openings") is True and opening_cash is not None
     selected_slot = body.get("shift_slot")
-    independent = body.get("independent") is True
     if selected_slot is not None and (type(selected_slot) is not int or selected_slot not in (1, 2, 3)):
         fail("Choose Shift 1, Shift 2 or Shift 3.")
     with transaction(db, immediate=True):
@@ -684,8 +686,6 @@ def start_shift(db, user, body):
         changes = {}
         if independent:
             selected = shift_nozzle_selection(setup["nozzles"], body.get("nozzle_ids"), required=True)
-            if opening_cash is None:
-                fail("Enter opening cash.")
             setup["nozzles"] = [nozzle for nozzle in setup["nozzles"] if nozzle["id"] in selected]
             if any(nozzle.get("in_use") for nozzle in setup["nozzles"]):
                 fail("A selected nozzle is in use. Refresh readings and choose an available nozzle.", 409)
@@ -790,7 +790,7 @@ def join_shift(db, user, shift_id, body):
             db.execute("UPDATE shifts SET opening_json = ? WHERE id = ?", (json.dumps(opening), shift_id))
         if not db.execute("SELECT 1 FROM shift_tills WHERE shift_id = ? AND manager_id = ?",
                           (shift_id, user["id"])).fetchone():
-            add_till(db, shift_id, user["id"], number(body.get("opening_cash"), 2, "opening cash"), now())
+            add_till(db, shift_id, user["id"], number(body.get("opening_cash", 0), 2, "opening cash"), now())
         save_shift_selection(db, shift_id, user["id"], selected)
         draft = unpack_draft(db.execute(*draft_query(user["station_id"], shift_id)).fetchone())
         return shift | {"my_nozzle_ids": selected, "draft": draft}
@@ -902,6 +902,29 @@ def pending_credit_query(sid, shift_id=None):
     return sql + " ORDER BY c.id", (sid, sid)
 
 
+def write_pending_credit(db, user, shift_id, body, existing_count, credit_id=None):
+    """Validate and write a sale within the caller's station transaction."""
+    sid = user["station_id"]
+    party = required_note(body.get("party"), "a customer name", 150)
+    amount = number(body.get("amount"), 2, "credit amount")
+    if amount <= 0:
+        fail("Credit amount must be greater than zero.")
+    reference = required_note(body.get("reference"), "a sale reference", 150)
+    message = note(body.get("note", ""), "a note", 150)
+    try:
+        if credit_id is None:
+            if existing_count >= 100:
+                fail("The shift already has 100 credit entries.", 409)
+            db.execute("""INSERT INTO shift_owner_credits(station_id, shift_id, party, amount, reference, note, user_id)
+                          VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                       (sid, shift_id, party, amount, reference, message, user["id"]))
+        else:
+            db.execute("UPDATE shift_owner_credits SET party = ?, amount = ?, reference = ?, note = ? WHERE id = ?",
+                       (party, amount, reference, message, credit_id))
+    except sqlite3.IntegrityError:
+        fail("This sale reference has already been used for this shift.", 409)
+
+
 def save_shift_credit(db, user, body, credit_id=None):
     sid = user["station_id"]
     shift_id = body.get("shift_id")
@@ -921,24 +944,7 @@ def save_shift_credit(db, user, body, credit_id=None):
         if action == "void":
             db.execute("UPDATE shift_owner_credits SET voided_at = ? WHERE id = ?", (now(), credit_id))
             return {"ok": True}
-        party = required_note(body.get("party"), "a customer name", 150)
-        amount = number(body.get("amount"), 2, "credit amount")
-        if amount <= 0:
-            fail("Credit amount must be greater than zero.")
-        reference = required_note(body.get("reference"), "a sale reference", 150)
-        message = note(body.get("note", ""), "a note", 150)
-        try:
-            if action == "record":
-                if len(existing) >= 100:
-                    fail("The shift already has 100 credit entries.", 409)
-                db.execute("""INSERT INTO shift_owner_credits(station_id, shift_id, party, amount, reference, note, user_id)
-                              VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                           (sid, shift_id, party, amount, reference, message, user["id"]))
-            else:
-                db.execute("UPDATE shift_owner_credits SET party = ?, amount = ?, reference = ?, note = ? WHERE id = ?",
-                           (party, amount, reference, message, credit_id))
-        except sqlite3.IntegrityError:
-            fail("This sale reference has already been used for this shift.", 409)
+        write_pending_credit(db, user, shift_id, body, len(existing), credit_id)
     return {"ok": True}
 
 
@@ -979,8 +985,11 @@ def submit_shift(db, user, shift_id, body, *, revision=False, from_draft=False, 
                 "deliveries": {fuel: values.get("delivery_" + fuel) for fuel in FUELS},
                 "physical": {fuel: values.get("physical_" + fuel) for fuel in FUELS},
                 "shift_note": values.get("shift_note", ""),
-                "entries": data["entries"] | {"expenses": []} if draft.get("independent") else data["entries"],
+                # Credit is now in the owner's pending list, including any owner corrections.
+                "entries": {k: v for k, v in data["entries"].items() if k != "credits"},
             }
+            if draft.get("independent"):
+                body["entries"]["expenses"] = []
             if after_handoff:
                 finished = {row["manager_id"]: row["till_version"] for row in db.execute(
                     "SELECT manager_id, till_version FROM manager_shift_finishes WHERE shift_id = ?", (shift_id,))}
@@ -1218,7 +1227,7 @@ def manager_finish_shift(db, user, shift_id, body):
         tills = load_tills(db, shift_id)
         till = next((till for till in tills if till["manager_id"] == manager_id), None)
         inline = independent and "till_version" in body
-        if inline and db.execute("SELECT 1 FROM manager_shift_finishes WHERE shift_id = ? AND manager_id = ?",
+        if independent and db.execute("SELECT 1 FROM manager_shift_finishes WHERE shift_id = ? AND manager_id = ?",
                                  (shift_id, manager_id)).fetchone():
             return {"closed": True}
         if not till or (not inline and not till["closed_at"]):
@@ -1231,6 +1240,14 @@ def manager_finish_shift(db, user, shift_id, body):
         values = (saved["data"] or {}).get("values", {})
         if independent:
             entries = shift_entries(saved["data"] or {})
+            # Hand off credit once, in the same transaction as the till and meters.
+            credits = (saved["data"] or {}).get("entries", {}).get("credits", [])
+            if credits:
+                count = len(list(db.execute(*pending_credit_query(sid, shift_id))))
+                for index, sale in enumerate(credits, 1):
+                    reference = sale.get("reference") or f"Shift {shift_id} credit {index}"
+                    write_pending_credit(db, user, shift_id, sale | {"reference": reference}, count)
+                    count += 1
             if inline:
                 if type(body["till_version"]) is not int or body["till_version"] != till["version"]:
                     fail("Cash entries changed. Reload the shift before submitting.", 409)
