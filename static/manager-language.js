@@ -79,6 +79,10 @@ Someone changed the opening stock. Reopen it to see the latest numbers.|स्�
 You can enter opening stock for today or for your open shift.|आज का या अपनी चालू शिफ्ट का शुरुआती स्टॉक भर सकते हैं।|आजचा किंवा तुमच्या चालू शिफ्टचा सुरुवातीचा साठा भरू शकता.
 Completed|पूरी हुई|पूर्ण झाली
 Cancelled|रद्द हुई|रद्द केली
+Add entries|प्रविष्टियाँ जोड़ें|नोंदी जोडा
+Choose a date to add or edit shift entries.|शिफ्ट की प्रविष्टियाँ जोड़ने या बदलने के लिए तारीख चुनें।|शिफ्टच्या नोंदी जोडण्यासाठी किंवा बदलण्यासाठी तारीख निवडा.
+Finish or cancel your open shift in My shift first.|पहले मेरी शिफ्ट में खुली शिफ्ट पूरी या रद्द करें।|आधी माझी शिफ्टमध्ये सुरू असलेली शिफ्ट पूर्ण किंवा रद्द करा.
+No rates saved for this date. Check the current rates above before continuing.|इस तारीख के दर उपलब्ध नहीं हैं। आगे बढ़ने से पहले ऊपर के मौजूदा दर जाँचें।|या तारखेचे दर उपलब्ध नाहीत. पुढे जाण्यापूर्वी वरील सध्याचे दर तपासा.
 Not started|शुरू नहीं हुई|सुरू झालेली नाही
 Check your shifts by date and edit completed entries.|तारीख चुनकर अपनी शिफ्ट देखें और पूरी हुई शिफ्ट की एंट्री बदलें।|तारीख निवडून तुमच्या शिफ्ट पाहा आणि पूर्ण झालेल्या शिफ्टच्या नोंदी बदला.
 Pick the date of the shift you want to edit.|जिस शिफ्ट की जानकारी बदलनी है उसकी तारीख चुनें।|ज्या शिफ्टची माहिती बदलायची आहे ती तारीख निवडा.

@@ -397,7 +397,12 @@ async function showHome() {
   showManager(state);
 }
 
+function managerSetupPath(day, slot) {
+  return "/shift?mode=personal" + (day ? "&history_date=" + encodeURIComponent(day) + "&shift_slot=" + slot : "");
+}
+
 function showManager(state, {
+  historyDay,
   unsaved = {}, selectedSlot = state.shift_slot,
   selectedNozzles = state.active?.my_nozzle_ids || [], startStep = 1,
 } = {}) {
@@ -416,7 +421,7 @@ function showManager(state, {
 
   let step = canResume ? 1 : startStep;
 
-  shell(`${heading("Station operations", canResume ? "My shift" : "Open a shift")}
+  shell(`${heading(historyDay ? managerShiftLabel(selectedSlot) + " · " + businessDay(historyDay) : "Station operations", canResume ? "My shift" : "Open a shift")}
     ${lastSubmission ? `<div class="success" role="status">Shift #${lastSubmission.id} submitted by ${safe(lastSubmission.submitter)}.</div>` : ""}
     ${managerOpeningStockCard()}
     <form id="open-shift" class="manager-shift-setup" novalidate>
@@ -480,6 +485,7 @@ function showManager(state, {
         <dl class="key-values">
           ${fuelNames.map(fuel => `<div><dt>${managerFuelName(fuel)}</dt><dd>${rates[fuel] ? money(rates[fuel]) + " / L" : "Not set"}</dd></div>`).join("")}
         </dl>
+        ${historyDay && state.setup.current_rates ? '<p class="quiet">No rates saved for this date. Check the current rates above before continuing.</p>' : ""}
         ${missingRates ? `<div class="inline-warning">${icon("warning")}<div><strong>Waiting for fuel rates</strong><p>Ask the owner to set the selling rates in Station settings before you open the shift.</p></div></div>` : ""}
         <div class="opening-reading-actions">
           <button class="primary" value="start" ${missingRates ? "disabled" : ""}>${active ? "Join open shift" : "Open shift"}</button>
@@ -489,7 +495,7 @@ function showManager(state, {
     </form>`);
 
   const form = document.getElementById("open-shift");
-  bindManagerOpeningStock(active?.business_date);
+  bindManagerOpeningStock(historyDay || active?.business_date);
   if (active?.independent) bindCancelShift(active);
   const selection = () => new Set(new FormData(form).getAll("nozzle").map(Number));
   const redrawStep = (next, focus = true) => {
@@ -525,6 +531,7 @@ function showManager(state, {
   };
   const refreshSetup = current => {
     if (!form.isConnected) return;
+    if (historyDay && current.active) throw Error("Finish or cancel your open shift in My shift first.");
     const sameShift = current.active ? active?.id === current.active.id : !active && (current.last?.id ?? null) === afterShift;
     const currentNozzles = current.active?.nozzles ?? current.setup.nozzles;
     const selected = selection();
@@ -538,9 +545,9 @@ function showManager(state, {
     }
     const selectedNozzles = currentNozzles.filter(nozzle => !nozzle.in_use && selected.has(nozzle.id)).map(nozzle => nozzle.id);
     showManager(current, {
-      unsaved: pending, selectedNozzles,
+      historyDay, unsaved: pending, selectedNozzles,
       selectedSlot: Number(form.elements.shift_slot.value),
-      startStep: sameShift && (step < 3 || selectedNozzles.length) ? step : 1,
+      startStep: sameShift && (step < 3 || selectedNozzles.length) ? step : historyDay ? 2 : 1,
     });
   };
 
@@ -558,7 +565,7 @@ function showManager(state, {
     if (current.active?.id === active.id) await showManagerEntry(current.active);
     else showManager(current);
   });
-  listen("setup-back-to-shift", () => redrawStep(1));
+  listen("setup-back-to-shift", () => historyDay ? openManagerPastShifts(historyDay) : redrawStep(1));
   listen("setup-to-readings", () => redrawStep(3));
   listen("setup-back-to-nozzles", () => redrawStep(2));
 
@@ -574,7 +581,7 @@ function showManager(state, {
   };
   listen("refresh-opening-readings", async () => {
     if (form.getAttribute("aria-busy") === "true") return;
-    refreshSetup(await api("/shift?mode=personal"));
+    refreshSetup(await api(managerSetupPath(historyDay, selectedSlot)));
     showBusinessNotice("Latest opening readings loaded.");
   });
   bindForm("open-shift", async form => {
@@ -589,12 +596,13 @@ function showManager(state, {
         ? await api("/shifts/" + active.id + "/join", {...values, readings: Object.fromEntries(
           Object.entries(opening_changes).map(([id, change]) => [id, change.reading]))})
         : await api("/shift", {...values, independent: true, after_shift: afterShift, opening_changes, allow_pending_openings: true,
-          shift_slot: Number(form.elements.shift_slot.value)});
+          ...(historyDay ? {history_date: historyDay, history_rates: rates} : {}),
+          shift_slot: historyDay ? selectedSlot : Number(form.elements.shift_slot.value)});
       if (!form.isConnected) return;
       lastSubmission = undefined;
       await showManagerEntry(shift);
     } catch (error) {
-      if (error.status === 409) {
+      if (error.status === 409 && !historyDay) {
         const current = await api("/shift?mode=personal");
         if (current.active?.id !== active?.id || (current.last?.id ?? null) !== afterShift) {
           refreshSetup(current);

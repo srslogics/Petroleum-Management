@@ -630,6 +630,7 @@ async function showManagerEntry(active) {
       await api("/shifts/" + active.id + "/finish-work", {action:"finish", personal:true,
         draft_version:reviewedVersion, till_version:active.tillState.mine.version});
       draft.finish();
+      if (active.history_entry) return openManagerPastShifts(active.business_date, "Shift sent to the owner for review.");
       await showHome();
       showBusinessNotice("Shift sent to the owner for review.");
       return;
