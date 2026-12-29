@@ -77,6 +77,10 @@ Save daily opening stock|दिन का शुरुआत का स्टॉ
 Daily opening stock saved.|दिन का शुरुआत का स्टॉक सेव हो गया।|दिवसाचा सुरुवातीचा साठा जतन झाला.
 Someone changed the opening stock. Reopen it to see the latest numbers.|स्टॉक बदल गया है। नए नंबर देखने के लिए इसे फिर खोलें।|साठा बदलला आहे. नवीन नंबर पाहण्यासाठी तो पुन्हा उघडा.
 You can enter opening stock for today or for your open shift.|आज का या अपनी चालू शिफ्ट का शुरुआती स्टॉक भर सकते हैं।|आजचा किंवा तुमच्या चालू शिफ्टचा सुरुवातीचा साठा भरू शकता.
+Completed|पूरी हुई|पूर्ण झाली
+Cancelled|रद्द हुई|रद्द केली
+Not started|शुरू नहीं हुई|सुरू झालेली नाही
+Check your shifts by date and edit completed entries.|तारीख चुनकर अपनी शिफ्ट देखें और पूरी हुई शिफ्ट की एंट्री बदलें।|तारीख निवडून तुमच्या शिफ्ट पाहा आणि पूर्ण झालेल्या शिफ्टच्या नोंदी बदला.
 Pick the date of the shift you want to edit.|जिस शिफ्ट की जानकारी बदलनी है उसकी तारीख चुनें।|ज्या शिफ्टची माहिती बदलायची आहे ती तारीख निवडा.
 Previous day|पिछला दिन|मागील दिवस
 Next day|अगला दिन|पुढील दिवस

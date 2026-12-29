@@ -464,23 +464,31 @@ async function openManagerRequests() {
 }
 
 async function openManagerPastShifts(day = ownerToday(), notice = "") {
-  const shifts = await api('/past-shifts?date=' + encodeURIComponent(day));
-  shell(`${heading('', 'Past shifts', 'Pick the date of the shift you want to edit.')}
+  const slots = await api('/past-shifts?status=1&date=' + encodeURIComponent(day));
+  const labels = {completed: "Completed", in_progress: "In progress", cancelled: "Cancelled"};
+  const colors = {completed: "positive", in_progress: "warning", cancelled: ""};
+  const row = record => `<div class="past-shift-row">
+    <span class="money-badge ${colors[record.status]}">${labels[record.status]}</span>
+    <small>Shift #${record.id}</small>
+    ${record.status === 'completed' ? `<button id="edit-past-${record.id}" class="secondary" type="button">Edit entries</button>` : ""}
+  </div>`;
+  shell(`${heading('', 'Past shifts', 'Check your shifts by date and edit completed entries.')}
     <section class="card card-flow manager-shift-setup">
       <form id="past-shift-date" class="business-form">
         ${dayPicker(day, true)}
         ${errorbox}<button class="primary">Show shifts</button>
       </form>
-      ${shifts.length ? `<div class="record-list">${shifts.map(shift => `<div class="business-record record-body">
-        <strong>${safe(managerShiftLabel(shift.shift_slot))}</strong>
-        <small>Shift #${shift.id}</small>
-        <button id="edit-past-${shift.id}" class="secondary" type="button">Edit entries</button>
-      </div>`).join('')}</div>` : '<p>No finished shifts for this date.</p>'}
+      <div class="record-list">${slots.map(slot => `<div class="business-record record-body past-shift-slot">
+        <strong>${safe(managerShiftLabel(slot.shift_slot))}</strong>
+        ${slot.records.length ? slot.records.map(row).join("") : '<span class="money-badge">Not started</span>'}
+      </div>`).join('')}</div>
     </section>`, 'past-shifts');
   if (notice) showBusinessNotice(notice);
   bindDayPicker(() => document.getElementById('past-shift-date').requestSubmit());
   bindForm('past-shift-date', form => openManagerPastShifts(form.elements.date.value));
-  for (const shift of shifts) listen('edit-past-' + shift.id, () => openManagerPastEntry(shift.id, day));
+  for (const shift of slots.flatMap(slot => slot.records)) {
+    if (shift.status === 'completed') listen('edit-past-' + shift.id, () => openManagerPastEntry(shift.id, day));
+  }
 }
 
 async function openManagerPastEntry(id, day, notice = "") {

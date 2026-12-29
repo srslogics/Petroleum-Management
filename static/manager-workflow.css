@@ -110,3 +110,6 @@
   .manager-shift-setup .opening-reading-actions .primary, .manager-page-actions .primary { flex: 1; }
   .manager-shift-choice { min-height: 52px; }
 }
+
+.past-shift-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.past-shift-row button { margin-inline-start: auto; }
