@@ -1814,6 +1814,29 @@ def manager_edit_query(user, condition, value):
         ORDER BY s.id DESC""", (user["id"], user["id"], user["station_id"], value, user["id"]))
 
 
+def manager_shift_history(db, user, day):
+    manager = user["id"]
+    rows = db.execute("""
+        SELECT s.id, s.opened_at, json_extract(s.opening_json, '$.shift_slot') AS slot,
+               CASE WHEN c.shift_id IS NOT NULL THEN 'cancelled'
+                    WHEN s.submitted_at IS NOT NULL OR f.manager_id IS NOT NULL THEN 'completed'
+                    ELSE 'in_progress' END AS status
+        FROM shifts s
+        LEFT JOIN shift_cancellations c ON c.shift_id = s.id
+        LEFT JOIN shift_tills t ON t.shift_id = s.id AND t.manager_id = ?
+        LEFT JOIN manager_shift_finishes f ON f.shift_id = s.id AND f.manager_id = t.manager_id
+            AND f.till_version = t.version
+        WHERE s.station_id = ? AND s.business_date = ?
+          AND (t.manager_id IS NOT NULL OR
+               (s.opened_by = ? AND NOT COALESCE(json_extract(s.opening_json, '$.per_till'), 0)))
+        ORDER BY s.id DESC""", (manager, user["station_id"], day, manager))
+    slots = {slot: [] for slot in (1, 2, 3)}
+    for row in rows:
+        slot = row["slot"] or shift_slot(row["opened_at"])
+        slots[slot].append({"id": row["id"], "status": row["status"]})
+    return [{"shift_slot": slot, "records": records} for slot, records in slots.items()]
+
+
 def manager_past_shifts(db, user, day):
     rows = db.execute(*manager_edit_query(user, "s.business_date = ?", day))
     return [{"id": row["id"], "shift_slot": open_shift_public(row)["shift_slot"]} for row in rows]
@@ -2633,8 +2656,12 @@ class Request:
                        if method == "GET" else data.get("date"))
                 return manager_daily_stock(db, user, business_date(day), data if method == "POST" else None)
             if method == "GET" and route == "/past-shifts":
-                day = parse_qs(self.environ.get("QUERY_STRING", ""), keep_blank_values=True).get("date", [now()[:10]])[0]
-                return manager_past_shifts(db, user, business_date(day))
+                query = parse_qs(self.environ.get("QUERY_STRING", ""), keep_blank_values=True)
+                day = business_date(query.get("date", [now()[:10]])[0])
+                if query.get("status") == ["1"]:
+                    return manager_shift_history(db, user, day)
+                # Older installed clients treat every returned record as editable.
+                return manager_past_shifts(db, user, day)
             past = re.fullmatch(r"/past-shifts/([0-9]{1,18})", route)
             if past and method in ("GET", "POST"):
                 return manager_past_shift(db, user, method, int(past[1]), data)

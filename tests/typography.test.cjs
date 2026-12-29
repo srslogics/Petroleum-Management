@@ -183,6 +183,11 @@ test('typography stays consistent across roles, reports, phone layouts and offli
   assert.ok(await page.locator('#next-day').isDisabled());
   await page.locator('#previous-day').click();
   await page.locator('#date:not([value="'+todayDate+'"])').waitFor();
+  const slots = page.locator('.past-shift-slot');
+  assert.equal(await slots.count(), 3);
+  assert.match(await slots.last().innerText(), /Shift 3 · 8 pm to 8 am/);
+  assert.equal(await slots.getByText('Not started',{exact:true}).count(), 3);
+  assert.equal(await slots.getByRole('button').count(), 0);
   await page.locator('#next-day').click();
   await page.locator('#date[value="'+todayDate+'"]').waitFor();
   await page.getByRole('button',{name:'My shift',exact:true}).click();

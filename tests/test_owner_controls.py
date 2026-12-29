@@ -288,6 +288,31 @@ class OwnerControlsTest(unittest.TestCase):
         self.call('/api/manager/shift', {'openings':{}})
         self.call(route + '/revise', body | {'correction_reason':'Too late'}, status=409)
 
+    def test_past_shift_status_by_manager_and_opening_date(self):
+        url = "/api/manager/past-shifts?status=1&date=2026-11-22"
+        empty = [{"shift_slot": n, "records": []} for n in (1, 2, 3)]
+        self.assertEqual(self.call(url), empty)
+        self.now.return_value = "2026-11-22T20:10:00+05:30"
+        opening = {"independent": True, "shift_slot": 3, "nozzle_ids": [1], "openings": {"1": 100}}
+        first = self.call("/api/manager/shift", opening)["id"]
+        self.assertEqual(self.call(url)[2]["records"], [{"id": first, "status": "in_progress"}])
+        self.call(f"/api/manager/past-shifts/{first}", status=404)
+        self.call(f"/api/manager/shifts/{first}/cancel", {"reason": "Wrong choice", "draft_version": 0})
+        self.call(f"/api/manager/past-shifts/{first}", status=404)
+        second = self.call("/api/manager/shift", opening)["id"]
+        path = f"/api/manager/shifts/{second}"
+        self.now.return_value = "2026-11-23T07:55:00+05:30"
+        self.call(path + "/draft", {"version": 0, "data": {
+            "values": {"closing_1": "105", "counted": "500"}, "entries": {}}})
+        self.call(path + "/finish-work", {"action": "finish", "draft_version": 1,
+                                         "till_version": self.call(path + "/tills")["mine"]["version"]})
+        history = self.call(url)
+        self.assertEqual(history[:2], empty[:2])
+        self.assertEqual(history[2]["records"], [{"id": second, "status": "completed"},
+                                                 {"id": first, "status": "cancelled"}])
+        self.assertEqual(self.call(url[:-2] + "23"), empty)
+        self.call(f"/api/manager/past-shifts/{second}")
+
     def test_manager_edits_an_older_shift_and_owner_reviews_original_and_proposed_values(self):
         shift, _ = self.submit()
         self.now.return_value = "2026-11-23T10:00:00+05:30"
