@@ -69,6 +69,7 @@ function currentShiftCard(active) {
     <header class="section-head">
       <div><h2 id="current-shift-heading${suffix}">${active?.independent ?
         (ready ? "Ready to reconcile" : "Manager shift in progress") : "Current open shift"}</h2>
+        ${active?.history_entry ? `<p>Past shift · ${businessDay(active.business_date)} · Shift ${active.shift_slot}</p>` : ""}
         ${active ? `<p>Shift #${active.id} · Opened by ${safe(active.opener)}</p>` : ''}
       </div>
       ${suffix ? "" : '<button id="refresh-operations" class="secondary" type="button">Refresh status</button>'}
@@ -470,9 +471,10 @@ async function openManagerPastShifts(day = ownerToday(), notice = "") {
   const row = record => `<div class="past-shift-row">
     <span class="money-badge ${colors[record.status]}">${labels[record.status]}</span>
     <small>Shift #${record.id}</small>
+    ${record.status === 'in_progress' ? `<button id="resume-past-${record.id}" class="secondary" type="button">Resume shift</button>` : ""}
     ${record.status === 'completed' ? `<button id="edit-past-${record.id}" class="secondary" type="button">Edit entries</button>` : ""}
   </div>`;
-  shell(`${heading('', 'Past shifts', 'Check your shifts by date and edit completed entries.')}
+  shell(`${heading('', 'Past shifts', 'Choose a date to add or edit shift entries.')}
     <section class="card card-flow manager-shift-setup">
       <form id="past-shift-date" class="business-form">
         ${dayPicker(day, true)}
@@ -480,13 +482,35 @@ async function openManagerPastShifts(day = ownerToday(), notice = "") {
       </form>
       <div class="record-list">${slots.map(slot => `<div class="business-record record-body past-shift-slot">
         <strong>${safe(managerShiftLabel(slot.shift_slot))}</strong>
-        ${slot.records.length ? slot.records.map(row).join("") : '<span class="money-badge">Not started</span>'}
+        ${slot.records.map(row).join("")}
+        ${slot.records.every(record => record.status === "cancelled") ? `<div class="past-shift-row">
+          ${slot.records.length ? "" : '<span class="money-badge">Not started</span>'}
+          <button id="add-past-${slot.shift_slot}" type="button" class="secondary">Add entries</button>
+        </div>` : ""}
       </div>`).join('')}</div>
     </section>`, 'past-shifts');
   if (notice) showBusinessNotice(notice);
   bindDayPicker(() => document.getElementById('past-shift-date').requestSubmit());
   bindForm('past-shift-date', form => openManagerPastShifts(form.elements.date.value));
+  for (const {shift_slot: slot} of slots) {
+    const button = document.getElementById("add-past-" + slot);
+    if (!button) continue;
+    listen(button.id, async () => {
+      const state = await api(managerSetupPath(day, slot));
+      if (!button.isConnected) return;
+      if (state.active) throw Error("Finish or cancel your open shift in My shift first.");
+      showManager(state, {historyDay: day, selectedSlot: slot, startStep: 2});
+    });
+  }
   for (const shift of slots.flatMap(slot => slot.records)) {
+    if (shift.status === 'in_progress') listen('resume-past-' + shift.id, async event => {
+      const button = event.currentTarget;
+      const state = await api('/shift?mode=personal');
+      if (!button.isConnected) return;
+      if (state.active?.id !== shift.id) return openManagerPastShifts(day);
+      if (state.active.independent) return showManagerEntry(state.active);
+      showManager(state);
+    });
     if (shift.status === 'completed') listen('edit-past-' + shift.id, () => openManagerPastEntry(shift.id, day));
   }
 }

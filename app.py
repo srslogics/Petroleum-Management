@@ -464,7 +464,8 @@ OPEN_SHIFT_QUERY = """SELECT * FROM uncancelled_shifts WHERE station_id = ? AND 
                       AND json_extract(opening_json, '$.independent') IS NULL"""
 UNRECONCILED_SHIFTS_QUERY = "SELECT * FROM uncancelled_shifts WHERE station_id = ? AND submitted_at IS NULL ORDER BY id"
 LATEST_SHIFT_QUERY = """SELECT id, business_date, submitted_at, report_json FROM shifts
-                        WHERE station_id = ? AND submitted_at IS NOT NULL ORDER BY id DESC LIMIT 1"""
+                        WHERE station_id = ? AND submitted_at IS NOT NULL
+                        ORDER BY business_date DESC, json_extract(opening_json, '$.shift_slot') DESC, id DESC LIMIT 1"""
 NOZZLE_OPENINGS_QUERY = """SELECT n.id, r.reading FROM nozzles n
                           JOIN nozzle_opening_readings r ON r.nozzle_id = n.id
                           WHERE n.station_id = ?"""
@@ -543,14 +544,17 @@ def manager_active_shift(db, sid, manager_id):
 
 METER_CLOSINGS_QUERY = """
         WITH readings AS (
-            SELECT s.id, h.nozzle_id, h.reading, 0 AS submitted
+            SELECT s.id, s.business_date, json_extract(s.opening_json, '$.shift_slot') AS slot,
+                   h.nozzle_id, h.reading, 0 AS submitted
             FROM manager_meter_handoffs h JOIN shifts s ON s.id = h.shift_id WHERE s.station_id = ?
             UNION ALL
-            SELECT s.id, json_extract(n.value, '$.id'), json_extract(n.value, '$.closing'), 1
+            SELECT s.id, s.business_date, json_extract(s.opening_json, '$.shift_slot'),
+                   json_extract(n.value, '$.id'), json_extract(n.value, '$.closing'), 1
             FROM shifts s, json_each(s.report_json, '$.nozzles') n
             WHERE s.station_id = ? AND s.submitted_at IS NOT NULL
         ), ranked AS (
-            SELECT nozzle_id, reading, ROW_NUMBER() OVER (PARTITION BY nozzle_id ORDER BY id DESC, submitted DESC) AS rank
+            SELECT nozzle_id, reading, ROW_NUMBER() OVER (PARTITION BY nozzle_id
+                ORDER BY business_date DESC, slot DESC, id DESC, submitted DESC) AS rank
             FROM readings
         )
         SELECT nozzle_id, reading FROM ranked WHERE rank = 1
@@ -660,6 +664,29 @@ def save_manager_openings(db, user, body):
         return state
 
 
+def prepare_history_entry(db, user, setup, day, slot):
+    day = business_date(day)
+    if day > now()[:10] or slot not in (1, 2, 3):
+        fail("Choose a shift for today or an earlier date.")
+    records = manager_shift_history(db, user, day)[slot - 1]["records"]
+    if any(record["status"] != "cancelled" for record in records):
+        fail("This shift already exists. Refresh Past shifts.", 409)
+    # Today's meter values are not valid references for a missing shift.
+    for nozzle in setup["nozzles"]:
+        nozzle["opening"] = None
+        nozzle.pop("opening_source", None)
+    snapshot = db.execute("""
+        SELECT json_extract(opening_json, '$.rates') AS rates FROM uncancelled_shifts
+        WHERE station_id = ? AND business_date = ?
+        ORDER BY abs(COALESCE(json_extract(opening_json, '$.shift_slot'), 0) - ?), id DESC
+        LIMIT 1""", (user["station_id"], day, slot)).fetchone()
+    if snapshot:
+        for fuel, rate in json.loads(snapshot["rates"]).items():
+            setup["fuels"][fuel]["rate"] = rate
+    setup["current_rates"] = not snapshot
+    return day
+
+
 def start_shift(db, user, body):
     sid = user["station_id"]
     manual = mapping(body.get("openings", {}), "opening readings")
@@ -679,6 +706,13 @@ def start_shift(db, user, body):
         if state["active"]:
             fail("A shift is already open. Reload to resume it.", 409)
         setup = state["setup"]
+        history_day = None
+        if "history_date" in body:
+            if not independent:
+                fail("Choose a personal shift.")
+            history_day = prepare_history_entry(db, user, setup, body["history_date"], selected_slot)
+            if body.get("history_rates") != {fuel: setup["fuels"][fuel]["rate"] for fuel in FUELS}:
+                fail("Fuel rates changed. Refresh readings before continuing.", 409)
         if not setup["nozzles"]:
             fail("Configure at least one nozzle before opening a shift.", 409)
         if any(setup["fuels"][fuel]["rate"] <= 0 for fuel in FUELS):
@@ -724,7 +758,8 @@ def start_shift(db, user, body):
         opened = now()
         added = db.execute("""INSERT INTO shifts(station_id, business_date, opened_at, opened_by, opening_json)
                       VALUES (?, ?, ?, ?, ?) RETURNING *""",
-                   (sid, opened[:10], opened, user["id"], json.dumps({
+                   (sid, history_day or opened[:10], opened, user["id"], json.dumps({
+                       **({"history_entry": True} if history_day else {}),
                        "nozzles": setup["nozzles"],
                        "rates": {fuel: setup["fuels"][fuel]["rate"] for fuel in FUELS},
                        "per_till": opening_cash is not None,
@@ -2574,8 +2609,13 @@ class Request:
                 result = user
             elif role == "manager" and route == "/shift":
                 if method == "GET":
-                    personal = parse_qs(self.environ.get("QUERY_STRING", "")).get("mode") == ["personal"]
+                    query = parse_qs(self.environ.get("QUERY_STRING", ""), keep_blank_values=True)
+                    personal = query.get("mode") == ["personal"]
                     result = manager_state(db, sid, manager_id=user["id"] if personal else None) | {"session": user}
+                    if personal and "history_date" in query and not result["active"]:
+                        slot = query.get("shift_slot", [""])[0]
+                        prepare_history_entry(db, user, result["setup"], query["history_date"][0],
+                                              int(slot) if slot in ("1", "2", "3") else None)
                     if result["active"]:
                         selection = db.execute("SELECT nozzle_ids FROM manager_shift_nozzles WHERE shift_id = ? AND manager_id = ?",
                                                (result["active"]["id"], user["id"])).fetchone()

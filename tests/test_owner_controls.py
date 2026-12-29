@@ -288,6 +288,34 @@ class OwnerControlsTest(unittest.TestCase):
         self.call('/api/manager/shift', {'openings':{}})
         self.call(route + '/revise', body | {'correction_reason':'Too late'}, status=409)
 
+    def test_missing_night_shift_preserves_date_and_newer_meter(self):
+        self.submit()
+        root = "/api/manager/shift"
+        day = "2026-11-21"
+        setup = self.call(root + "?mode=personal&history_date=" + day + "&shift_slot=3")["setup"]
+        self.assertIsNone(setup["nozzles"][0]["opening"])
+        rates = {name: fuel["rate"] for name, fuel in setup["fuels"].items()}
+        body = {"independent": True, "history_date": day, "shift_slot": 3,
+                "history_rates": rates, "nozzle_ids": [1], "openings": {"1": 95}}
+        self.call(root, body | {"history_date": "2026-11-23"}, status=400)
+        self.call(root, body | {"history_rates": {}}, status=409)
+        shift = self.call(root, body)
+        self.assertEqual((shift["business_date"], shift["shift_slot"]), (day, 3))
+        self.assertTrue(shift["history_entry"])
+        self.assertTrue(shift["opened_at"].startswith("2026-11-22"))
+        path = f"/api/manager/shifts/{shift['id']}"
+        self.call(path + "/draft", {"version": 0, "data": {
+            "values": {"closing_1": "100", "counted": "500"}, "entries": {}}})
+        self.call(path + "/finish-work", {"action": "finish", "personal": True, "draft_version": 1,
+                                         "till_version": self.call(path + "/tills")["mine"]["version"]})
+        self.call(root, body, status=409)
+        owner = path.replace("manager", "owner")
+        meters = self.call(owner + "/meters")
+        self.call(owner + "/close-from-draft", {
+            "draft_version": meters["version"], "till_revision": meters["till_revision"]})
+        self.assertEqual(self.call("/api/owner/daily-report?date=" + day)["litres"], 5000)
+        self.assertEqual(self.call(root + "?mode=personal")["setup"]["nozzles"][0]["opening"], 110000)
+
     def test_past_shift_status_by_manager_and_opening_date(self):
         url = "/api/manager/past-shifts?status=1&date=2026-11-22"
         empty = [{"shift_slot": n, "records": []} for n in (1, 2, 3)]
