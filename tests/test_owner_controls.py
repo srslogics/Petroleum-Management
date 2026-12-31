@@ -294,6 +294,12 @@ class OwnerControlsTest(unittest.TestCase):
         day = "2026-11-21"
         setup = self.call(root + "?mode=personal&history_date=" + day + "&shift_slot=3")["setup"]
         self.assertIsNone(setup["nozzles"][0]["opening"])
+        history = "/api/manager/past-shifts?status=1&setup=1&date=" + day
+        slots = self.call(history)
+        self.assertEqual(len(slots), 3)
+        for slot in slots:
+            self.assertEqual(slot["setup"]["fuels"], setup["fuels"])
+            self.assertIsNone(slot["setup"]["nozzles"][0]["opening"])
         rates = {name: fuel["rate"] for name, fuel in setup["fuels"].items()}
         body = {"independent": True, "history_date": day, "shift_slot": 3,
                 "history_rates": rates, "nozzle_ids": [1], "openings": {"1": 95}}
@@ -302,6 +308,7 @@ class OwnerControlsTest(unittest.TestCase):
         shift = self.call(root, body)
         self.assertEqual((shift["business_date"], shift["shift_slot"]), (day, 3))
         self.assertTrue(shift["history_entry"])
+        self.assertFalse(any("setup" in slot for slot in self.call(history)))
         self.assertTrue(shift["opened_at"].startswith("2026-11-22"))
         path = f"/api/manager/shifts/{shift['id']}"
         self.call(path + "/draft", {"version": 0, "data": {
@@ -309,6 +316,9 @@ class OwnerControlsTest(unittest.TestCase):
         self.call(path + "/finish-work", {"action": "finish", "personal": True, "draft_version": 1,
                                          "till_version": self.call(path + "/tills")["mine"]["version"]})
         self.call(root, body, status=409)
+        slots = self.call(history)
+        self.assertNotIn("setup", slots[2])
+        self.assertFalse(slots[1]["setup"]["current_rates"])
         owner = path.replace("manager", "owner")
         meters = self.call(owner + "/meters")
         self.call(owner + "/close-from-draft", {

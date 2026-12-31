@@ -495,7 +495,7 @@ function showManager(state, {
     </form>`);
 
   const form = document.getElementById("open-shift");
-  bindManagerOpeningStock(historyDay || active?.business_date);
+  if (!historyDay) bindManagerOpeningStock(active?.business_date);
   if (active?.independent) bindCancelShift(active);
   const selection = () => new Set(new FormData(form).getAll("nozzle").map(Number));
   const redrawStep = (next, focus = true) => {
@@ -532,7 +532,7 @@ function showManager(state, {
   const refreshSetup = current => {
     if (!form.isConnected) return;
     if (historyDay && current.active) throw Error("Finish or cancel your open shift in My shift first.");
-    const sameShift = current.active ? active?.id === current.active.id : !active && (current.last?.id ?? null) === afterShift;
+    const sameShift = current.active ? active?.id === current.active.id : !active && (historyDay || (current.last?.id ?? null) === afterShift);
     const currentNozzles = current.active?.nozzles ?? current.setup.nozzles;
     const selected = selection();
     const pending = {};

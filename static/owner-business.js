@@ -465,7 +465,7 @@ async function openManagerRequests() {
 }
 
 async function openManagerPastShifts(day = ownerToday(), notice = "") {
-  const slots = await api('/past-shifts?status=1&date=' + encodeURIComponent(day));
+  const slots = await api('/past-shifts?status=1&setup=1&date=' + encodeURIComponent(day));
   const labels = {completed: "Completed", in_progress: "In progress", cancelled: "Cancelled"};
   const colors = {completed: "positive", in_progress: "warning", cancelled: ""};
   const row = record => `<div class="past-shift-row">
@@ -492,14 +492,12 @@ async function openManagerPastShifts(day = ownerToday(), notice = "") {
   if (notice) showBusinessNotice(notice);
   bindDayPicker(() => document.getElementById('past-shift-date').requestSubmit());
   bindForm('past-shift-date', form => openManagerPastShifts(form.elements.date.value));
-  for (const {shift_slot: slot} of slots) {
+  for (const {shift_slot: slot, setup} of slots) {
     const button = document.getElementById("add-past-" + slot);
     if (!button) continue;
-    listen(button.id, async () => {
-      const state = await api(managerSetupPath(day, slot));
-      if (!button.isConnected) return;
-      if (state.active) throw Error("Finish or cancel your open shift in My shift first.");
-      showManager(state, {historyDay: day, selectedSlot: slot, startStep: 2});
+    listen(button.id, () => {
+      if (!setup) throw Error("Finish or cancel your open shift in My shift first.");
+      showManager({setup}, {historyDay: day, selectedSlot: slot, startStep: 2});
     });
   }
   for (const shift of slots.flatMap(slot => slot.records)) {
