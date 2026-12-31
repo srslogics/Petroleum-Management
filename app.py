@@ -531,15 +531,19 @@ def open_shift_public(row):
     return {"shift_slot": shift_slot(row["opened_at"]), **shift_identity(row), **json.loads(row["opening_json"])}
 
 
-def manager_active_shift(db, sid, manager_id):
-    return db.execute("""SELECT s.* FROM uncancelled_shifts s
+def manager_active_query(sid, manager_id):
+    return ("""SELECT s.* FROM uncancelled_shifts s
         LEFT JOIN shift_tills t ON t.shift_id = s.id AND t.manager_id = ?
         LEFT JOIN manager_shift_finishes f ON f.shift_id = s.id AND f.manager_id = t.manager_id
             AND f.till_version = t.version
         WHERE s.station_id = ? AND s.submitted_at IS NULL AND f.manager_id IS NULL
           AND (t.manager_id IS NOT NULL OR
                (s.opened_by = ? AND NOT COALESCE(json_extract(s.opening_json, '$.per_till'), 0)))
-        ORDER BY s.id DESC LIMIT 1""", (manager_id, sid, manager_id)).fetchone()
+        ORDER BY s.id DESC LIMIT 1""", (manager_id, sid, manager_id))
+
+
+def manager_active_shift(db, sid, manager_id):
+    return db.execute(*manager_active_query(sid, manager_id)).fetchone()
 
 
 METER_CLOSINGS_QUERY = """
@@ -561,9 +565,7 @@ METER_CLOSINGS_QUERY = """
         """
 
 
-def personal_meter_state(db, sid):
-    readings = {row["nozzle_id"]: row["reading"] for row in db.execute(METER_CLOSINGS_QUERY, (sid, sid))}
-    busy = {row["nozzle_id"] for row in db.execute("""
+BUSY_NOZZLES_QUERY = """
         SELECT DISTINCT n.value AS nozzle_id
         FROM uncancelled_shifts s JOIN shift_tills t ON t.shift_id = s.id
         LEFT JOIN manager_shift_finishes f ON f.shift_id = s.id AND f.manager_id = t.manager_id
@@ -572,13 +574,19 @@ def personal_meter_state(db, sid):
         JOIN json_each(COALESCE(p.nozzle_ids, (
             SELECT json_group_array(json_extract(j.value, '$.id')) FROM json_each(s.opening_json, '$.nozzles') j))) n
         WHERE s.station_id = ? AND s.submitted_at IS NULL AND f.manager_id IS NULL
-        """, (sid,))}
-    legacy = get_open(db, sid)
-    if legacy:
-        handed_off = {row["nozzle_id"] for row in db.execute(
-            "SELECT nozzle_id FROM manager_meter_handoffs WHERE shift_id = ?", (legacy["id"],))}
-        busy.update(nozzle["id"] for nozzle in json.loads(legacy["opening_json"])["nozzles"]
-                    if nozzle["id"] not in handed_off)
+        UNION
+        SELECT json_extract(n.value, '$.id') AS nozzle_id
+        FROM uncancelled_shifts s, json_each(s.opening_json, '$.nozzles') n
+        WHERE s.station_id = ? AND s.submitted_at IS NULL
+          AND json_extract(s.opening_json, '$.independent') IS NULL
+          AND NOT EXISTS (SELECT 1 FROM manager_meter_handoffs h
+                          WHERE h.shift_id = s.id AND h.nozzle_id = json_extract(n.value, '$.id'))
+        """
+
+
+def personal_meter_state(db, sid):
+    readings = {row["nozzle_id"]: row["reading"] for row in db.execute(METER_CLOSINGS_QUERY, (sid, sid))}
+    busy = {row["nozzle_id"] for row in db.execute(BUSY_NOZZLES_QUERY, (sid, sid))}
     return readings, busy
 
 
@@ -675,16 +683,23 @@ def prepare_history_entry(db, user, setup, day, slot):
     for nozzle in setup["nozzles"]:
         nozzle["opening"] = None
         nozzle.pop("opening_source", None)
-    snapshot = db.execute("""
+    apply_history_rates(setup, list(db.execute(*history_rates_query(user["station_id"], day, slot))))
+    return day
+
+
+def history_rates_query(sid, day, slot):
+    return ("""
         SELECT json_extract(opening_json, '$.rates') AS rates FROM uncancelled_shifts
         WHERE station_id = ? AND business_date = ?
         ORDER BY abs(COALESCE(json_extract(opening_json, '$.shift_slot'), 0) - ?), id DESC
-        LIMIT 1""", (user["station_id"], day, slot)).fetchone()
-    if snapshot:
-        for fuel, rate in json.loads(snapshot["rates"]).items():
+        LIMIT 1""", (sid, day, slot))
+
+
+def apply_history_rates(setup, snapshots):
+    if snapshots:
+        for fuel, rate in json.loads(snapshots[0]["rates"]).items():
             setup["fuels"][fuel]["rate"] = rate
-    setup["current_rates"] = not snapshot
-    return day
+    setup["current_rates"] = not snapshots
 
 
 def start_shift(db, user, body):
@@ -1849,9 +1864,10 @@ def manager_edit_query(user, condition, value):
         ORDER BY s.id DESC""", (user["id"], user["id"], user["station_id"], value, user["id"]))
 
 
-def manager_shift_history(db, user, day):
+def manager_shift_history(db, user, day, *, include_setup=False):
     manager = user["id"]
-    rows = db.execute("""
+    sid = user["station_id"]
+    history = ("""
         SELECT s.id, s.opened_at, json_extract(s.opening_json, '$.shift_slot') AS slot,
                CASE WHEN c.shift_id IS NOT NULL THEN 'cancelled'
                     WHEN s.submitted_at IS NOT NULL OR f.manager_id IS NOT NULL THEN 'completed'
@@ -1866,10 +1882,31 @@ def manager_shift_history(db, user, day):
                (s.opened_by = ? AND NOT COALESCE(json_extract(s.opening_json, '$.per_till'), 0)))
         ORDER BY s.id DESC""", (manager, user["station_id"], day, manager))
     slots = {slot: [] for slot in (1, 2, 3)}
+    if include_setup:
+        # Batch the list and setup in one read. Opening the shift still rechecks
+        # ownership, availability and rates inside the write transaction.
+        rows, active, fuels, nozzles, busy, *rates = read_snapshot(db, [
+            history, manager_active_query(sid, manager), *config_queries(sid),
+            (BUSY_NOZZLES_QUERY, (sid, sid)),
+            *(history_rates_query(sid, day, slot) for slot in slots),
+        ])
+    else:
+        rows = db.execute(*history)
     for row in rows:
         slot = row["slot"] or shift_slot(row["opened_at"])
         slots[slot].append({"id": row["id"], "status": row["status"]})
-    return [{"shift_slot": slot, "records": records} for slot, records in slots.items()]
+    result = [{"shift_slot": slot, "records": records} for slot, records in slots.items()]
+    if include_setup:
+        busy_ids = {row["nozzle_id"] for row in busy}
+        for item, snapshots in zip(result, rates):
+            if active or any(record["status"] != "cancelled" for record in item["records"]):
+                continue
+            setup = unpack_config(fuels, nozzles)
+            for nozzle in setup["nozzles"]:
+                nozzle.update(opening=None, in_use=nozzle["id"] in busy_ids)
+            apply_history_rates(setup, snapshots)
+            item["setup"] = setup
+    return result
 
 
 def manager_past_shifts(db, user, day):
@@ -2699,7 +2736,7 @@ class Request:
                 query = parse_qs(self.environ.get("QUERY_STRING", ""), keep_blank_values=True)
                 day = business_date(query.get("date", [now()[:10]])[0])
                 if query.get("status") == ["1"]:
-                    return manager_shift_history(db, user, day)
+                    return manager_shift_history(db, user, day, include_setup=query.get("setup") == ["1"])
                 # Older installed clients treat every returned record as editable.
                 return manager_past_shifts(db, user, day)
             past = re.fullmatch(r"/past-shifts/([0-9]{1,18})", route)

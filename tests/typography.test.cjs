@@ -189,7 +189,15 @@ test('typography stays consistent across roles, reports, phone layouts and offli
   assert.equal(await slots.getByText('Not started',{exact:true}).count(), 3);
   assert.equal(await slots.getByRole('button',{name:'Add entries'}).count(), 3);
   const yesterday = await historyDay.inputValue();
+  const setupRequests = [];
+  const trackSetup = request => {
+    if (request.url().includes('/api/manager/')) setupRequests.push(request.url());
+  };
+  page.on('request', trackSetup);
   await slots.last().getByRole('button',{name:'Add entries'}).click();
+  await page.locator('[data-setup-step="2"]').waitFor();
+  page.off('request', trackSetup);
+  assert.deepEqual(setupRequests, [], 'Add entries must open without waiting for the network');
   await page.locator('[data-setup-step="2"] summary').first().click();
   await page.locator('[name=nozzle][value="1"]').check();
   await page.locator('#setup-to-readings').click();
